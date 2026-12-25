@@ -2217,4 +2217,9 @@
     ensureDesignReady,
     getState: () => ({ design: curDesign, analysis: curAnalysis, report: curReport }),
   };
+
+  try {
+    const qMode = new URLSearchParams(window.location.search).get("mode");
+    if (qMode === "design" || qMode === "draw") setMode(qMode);
+  } catch {}
 })();

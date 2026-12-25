@@ -34,6 +34,7 @@ jobs:
           make release
           cp build/光路绘图.html build/AtomOptics-Workbench.html
           cp build/冷原子绘图包.zip build/AtomOptics-Release.zip
+          cp build/冷原子阵列性能六联图.pdf build/AtomOptics-Array-6Panel.pdf
           python -m zipfile -t build/AtomOptics-Release.zip
 
       - name: Upload GitHub Release assets
@@ -43,5 +44,5 @@ jobs:
           files: |
             build/AtomOptics-Workbench.html
             build/AtomOptics-Release.zip
-            build/冷原子阵列性能六联图.pdf
+            build/AtomOptics-Array-6Panel.pdf
             build/open_objective_na047.zmx

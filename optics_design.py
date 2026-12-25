@@ -1582,7 +1582,20 @@ def main():
     parser.add_argument("--agf", action="append", default=[], type=Path, help="加载 Zemax .AGF 玻璃库文件（可多次传入）")
     parser.add_argument("--coating", choices=list(COATINGS.keys()), help="覆盖全局镀膜策略 (auto/AR-B/AR-A/AR-C/AR-UV/AR-COLD-ATOM/UNCOATED)")
     parser.add_argument("--out", type=Path, default=OUT_DIR, help="输出目录")
-    args = parser.parse_args()
+    raw_argv = list(sys.argv[1:])
+    norm_argv: list[str] = []
+    i = 0
+    while i < len(raw_argv):
+        tok = raw_argv[i]
+        if tok in ("--focus-scan", "--sites") and i + 1 < len(raw_argv):
+            nxt = raw_argv[i + 1]
+            if nxt.startswith("-") and not nxt.startswith("--"):
+                norm_argv.append(f"{tok}={nxt}")
+                i += 2
+                continue
+        norm_argv.append(tok)
+        i += 1
+    args = parser.parse_args(norm_argv)
 
     cli_custom_glasses: dict[str, Any] = {}
     for agf_path in args.agf:

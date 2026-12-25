@@ -1,6 +1,6 @@
 # AtomOptics · 光路绘图与中性原子光学设计工作台
 
-> [🚀 在线体验 Live Demo](https://leozlh.github.io/atom-optics/?lang=zh) · [English README](README.md) · [数值验证说明](docs/VERIFICATION.md) · [贡献指南](CONTRIBUTING.md)
+> [🚀 在线体验 Live Demo](https://leozlh.github.io/atom-optics/?lang=zh&mode=design) · [English README](README.md) · [数值验证说明](docs/VERIFICATION.md) · [贡献指南](CONTRIBUTING.md)
 
 面向中性原子量子计算与冷原子/AMO 物理实验的**零依赖浏览器光学设计工作台**（支持可选本机 Python/Optiland 矢量衍射桥接）与**论文级矢量光路绘图工具链**。
 
@@ -14,7 +14,7 @@
    - **完整像质分析套件**：64×64 标量衍射 MTF、65×65 几何 MTF、光线扇 / OPD 扇、场曲与畸变、41×41 2D 波前 OPD 图、128×128 2D FFT PSF（Linear/Log10）、Noll Z1–Z15 与 Fringe Z1–Z16 分解、基准叠加与差值 `Δ`、全场 MTF 对比表及双反射鬼像分析。
    - **多自由度优化与公差分析**：内置 Hybrid DLS + BFGS 与 Hooke-Jeeves 评价函数编辑器（`EFFL`、`AXCL`、`LACL`、`TELE`、`MNCG`/`MNEG`/`MNCA`、硬约束、`R/k/d/A4/A6` 变量）；可编辑 TDE 公差表、Worst Offenders 灵敏度、逆灵敏度与蒙特卡洛良率直方图。
 2. **中性原子物理与本机 Optiland 矢量衍射桥接**
-   - 前后端统一 ⁴ 原子偶极阱引擎（$^{87}\mathrm{Rb}$ / $^{133}\mathrm{Cs}$ / $^{88}\mathrm{Sr}$ / $^{171}\mathrm{Yb}$ 阱深、振荡频率、散射率、反冲加热率与 Lamb-Dicke 参数）。
+   - 前后端统一 4 种原子偶极阱引擎（$^{87}\mathrm{Rb}$ / $^{133}\mathrm{Cs}$ / $^{88}\mathrm{Sr}$ / $^{171}\mathrm{Yb}$ 阱深、振荡频率、散射率、反冲加热率与 Lamb-Dicke 参数）。
    - `make serve` 启动仅监听 `127.0.0.1` 的本机桥接后，网页一键调用 Optiland 矢量光镊阵列（Richards-Wolf）与本机 TRF 非破坏式优化预览，并导出逐字节一致的 SLM/AOD 预畸变与功率均衡标定 CSV。
 3. **论文级冷原子光路矢量出图**
    - 组合式冷原子实验光路（静态光镊、原子重排、拉曼寻址、里德堡双光子激发、荧光读出），支持 Nature/Science/PRL/Optica 栏宽预设、设计↔绘图双向同步、多子图拼版、实验相机荧光占据矩阵 CSV/JSON 导入（含 Otsu 自动二值化与重排保真度统计）以及真文本矢量 SVG/PDF/600 DPI PNG 导出。

@@ -4,16 +4,17 @@
 
 **Browser-Native Zemax-Style Optical Design Workbench & Publication-Grade Schematic Toolchain for Neutral-Atom Quantum Optics**
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Launch%20in%20Browser-0a7c72?style=for-the-badge)](https://leozlh.github.io/atom-optics/?lang=en)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Launch%20in%20Browser-0a7c72?style=for-the-badge)](https://leozlh.github.io/atom-optics/?lang=en&mode=design)
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/Leozlh/atom-optics/actions/workflows/ci.yml/badge.svg)](https://github.com/Leozlh/atom-optics/actions/workflows/ci.yml)
 [![Zero-Dep Frontend](https://img.shields.io/badge/Frontend-Zero--Dependency%20Vanilla%20JS-0a7c72.svg)](editor/index.html)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20%7C%20Optiland-3776ab.svg)](pyproject.toml)
 [![OpticStudio Parity](https://img.shields.io/badge/OpticStudio%2024.1%20Synthetic%20Parity-10%E2%81%BB%E2%81%B8-1552ae.svg)](docs/VERIFICATION.md)
 
-[🚀 Live Demo](https://leozlh.github.io/atom-optics/?lang=en) · [English](README.md) · [简体中文](README_zh.md) · [Numerical Verification](docs/VERIFICATION.md) · [Contributing](CONTRIBUTING.md)
+[🚀 Live Demo](https://leozlh.github.io/atom-optics/?lang=en&mode=design) · [English](README.md) · [简体中文](README_zh.md) · [Numerical Verification](docs/VERIFICATION.md) · [Contributing](CONTRIBUTING.md)
 
-> **Zero-Install Offline Workbench:** Try the **[Live Demo in your browser](https://leozlh.github.io/atom-optics/?lang=en)** (no install), or open [`editor/index.html`](editor/index.html) directly offline on macOS / Linux / Windows.
+> **Zero-Install Offline Workbench:** Try the **[Live Demo in your browser](https://leozlh.github.io/atom-optics/?lang=en&mode=design)** (no install), or open [`editor/index.html`](editor/index.html) directly offline on macOS / Linux / Windows.
 
 <img src="docs/assets/workbench-hero.png" alt="AtomOptics Optical Design Workbench" width="960" />
 
@@ -36,7 +37,7 @@ Optical engineers and AMO / neutral-atom physicists typically juggle **three dis
 | **2D Wavefront OPD, 2D FFT PSF, Noll & Fringe Zernike** | 128×128 Linear/Log10 PSF + Z1–Z16 | Cross-validated |
 | **Multi-DOF Merit Optimizer (`d`, `R`, `k`, `A4`, `A6`)** | Hybrid DLS + BFGS & Hooke-Jeeves | Native TRF non-destructive preview |
 | **TDE Tolerance Analysis & Monte Carlo Yield** | Editable TDE + Sensitivity + Inverse + MC SVG/CSV | Full Python tolerance suite |
-| **Neutral-Atom Dipole Trap Physics (⁴ Species)** | $^{87}\mathrm{Rb}$, $^{133}\mathrm{Cs}$, $^{88}\mathrm{Sr}$, $^{171}\mathrm{Yb}$ (depth, heating, Lamb-Dicke) | Vectorial Richards–Wolf 5×5 arrays |
+| **Neutral-Atom Dipole Trap Physics (4 Species)** | $^{87}\mathrm{Rb}$, $^{133}\mathrm{Cs}$, $^{88}\mathrm{Sr}$, $^{171}\mathrm{Yb}$ (depth, heating, Lamb-Dicke) | Vectorial Richards–Wolf 5×5 arrays |
 | **Ghost Focus & SLM/AOD Pre-Distortion Export** | Double-bounce ghosts + equalization CSV | Byte-identical calibration CSV |
 | **Journal-Grade Vector Schematics & Multi-Panel Figures** | Nature / Science / PRL / Optica SVG/PDF/600 DPI PNG | Automated CLI batch export |
 
