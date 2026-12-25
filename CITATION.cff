@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+title: "AtomOptics: Browser-Native Optical Design Workbench and Neutral-Atom Schematic Toolchain"
+message: "If you use AtomOptics in your research or publications, please cite it using this metadata."
+type: software
+version: "2.1.0"
+license: MIT
+repository-code: "https://github.com/Leozlh/atom-optics"
+url: "https://leozlh.github.io/atom-optics/"
+authors:
+  - name: "AtomOptics Contributors"
+keywords:
+  - optics
+  - optical-design
+  - ray-tracing
+  - zemax
+  - neutral-atoms
+  - optical-tweezers
+  - quantum-computing
+  - scientific-visualization
+abstract: >-
+  A zero-dependency browser-native sequential optical design workbench (with an
+  optional local Python/Optiland vectorial diffraction bridge) and publication-grade
+  vector schematic generator tailored for neutral-atom quantum computing and AMO
+  physics experiments.

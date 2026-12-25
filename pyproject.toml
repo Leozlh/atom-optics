@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cold-atom-optics"
+version = "2.1.0"
+description = "Mac-native optical design workbench (Optiland-backed Zemax alternative) and publication schematic toolchain for neutral-atom quantum computing"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "matplotlib>=3.7",
+    "Pillow>=9.1",
+    "PyMuPDF>=1.24.3",
+    "fonttools>=4",
+]
+
+[project.optional-dependencies]
+optiland = [
+    "optiland>=0.7.0",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "slow: computationally heavy tests (FFT, Monte Carlo, full optimization)",
+    "optiland: tests requiring the Optiland optical design kernel",
+]
+filterwarnings = [
+    "ignore:builtin type SwigPyPacked has no __module__ attribute:DeprecationWarning",
+    "ignore:builtin type SwigPyObject has no __module__ attribute:DeprecationWarning",
+    "ignore:builtin type swigvarlink has no __module__ attribute:DeprecationWarning",
+]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+exclude = ["build", ".venv", "examples"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501", "E402", "E741"]

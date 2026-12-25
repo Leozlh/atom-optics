@@ -1,0 +1,50 @@
+{
+  "title": "Rb-87 Neutral-Atom Optical Setup and Addressing Architecture",
+  "output": "冷原子多子图示例",
+  "journal": "nature-2col",
+  "dpi": 600,
+  "margin_mm": 2.0,
+  "gutter_mm": 4.5,
+  "row_gap_mm": 4.5,
+  "tag_style": "nature",
+  "rows": [
+    {
+      "panels": [
+        {
+          "tag": "a",
+          "title": "Tweezer array & rearrangement",
+          "preset": "光镊阵列与原子重排",
+          "options": {"top": true, "maps": true},
+          "weight": 76
+        },
+        {
+          "tag": "b",
+          "title": "3D atom-chip optical chamber",
+          "source": "build/exports/case2/case2_atomchip_chamber-labeled.pdf",
+          "body_mm": [32, 21, 136, 134],
+          "footer_pt": 6.5,
+          "weight": 98.5
+        }
+      ]
+    },
+    {
+      "divider": true,
+      "panels": [
+        {
+          "tag": "c",
+          "title": "Two-photon Rydberg excitation",
+          "preset": "里德堡双光子激发",
+          "options": {"top": true, "maps": true},
+          "weight": 1.0
+        },
+        {
+          "tag": "d",
+          "title": "Fiber-array WDM addressing",
+          "preset": "光纤阵列寻址与读出",
+          "options": {"top": true, "maps": true},
+          "weight": 1.0
+        }
+      ]
+    }
+  ]
+}

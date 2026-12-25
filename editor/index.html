@@ -1,0 +1,1052 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>光路绘图 · Optics</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  color-scheme:only light;
+  --chrome:#203e6a;--chrome-deep:#183055;--status:#214575;
+  --ink:#172337;--muted:#435570;--line:#b1bdce;--grid:#d0d8e4;--desk:#cad3e0;
+  --blue:#144d9e;--blue-hover:#093979;--blue-soft:#e4efff;--blue-border:#6490d6;
+  --bar:#e1e8f2;--face:#f4f6f9;--panel-border:#94a6bf;--danger:#a3192e;--warn:#8a4000;
+}
+body{margin:0;font:13px/1.45 "Segoe UI","PingFang SC","Microsoft YaHei",-apple-system,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);background:var(--desk)}
+header,.row,.controls,.details,.toggles{display:flex;align-items:center;gap:8px}
+header{background:var(--chrome);color:#fff;padding:4px 12px;border-bottom:1px solid var(--chrome-deep);justify-content:space-between;flex-wrap:wrap;gap:6px;min-height:38px}
+header .row{gap:6px}
+header svg{width:24px;height:24px;flex:none}
+header svg path{stroke:#e1edff}
+h1{font-size:15px;margin:0;font-weight:650;letter-spacing:.02em;color:#fff}
+header > .row > span{color:#d5e4ff;font-size:12px}
+header button{background:none;color:#fff;font:inherit;border:1px solid transparent;padding:4px 10px;border-radius:2px;cursor:pointer;white-space:nowrap}
+header button:hover:not(:disabled){background:#fff;color:#133e80;border-color:#fff}
+header button.active,header button.main:not(:disabled){background:#fff;color:#133e80;border-color:#fff;font-weight:600}
+header button.main:hover:not(:disabled){background:#e4efff;color:#092f70}
+header button:disabled{opacity:.48;cursor:not-allowed}
+.mode-tabs{display:inline-flex;align-items:center;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);border-radius:2px;padding:1px;gap:2px;margin-left:8px}
+.mode-tabs .mode-flow{color:#a8c5ec;font-size:11px;padding:0 2px;user-select:none}
+.mode-tabs button{padding:3px 11px;font-size:12.5px;border:0;border-radius:2px;color:#e6f0ff}
+.mode-tabs button.active{background:#fff;color:#133e80;font-weight:650}
+#langToggle{border-color:rgba(255,255,255,.32);font-size:12px;padding:3px 8px}
+
+button,input,textarea,select{font:inherit;color:var(--ink);border:1px solid #9baac0;border-radius:2px;background:#fff}
+button,select{cursor:pointer;padding:3px 8px}
+button{background:var(--face);white-space:nowrap}
+button:hover:not(:disabled),select:hover:not(:disabled){border-color:var(--blue-border);background:var(--blue-soft);color:#092f70}
+button:disabled{background:#f0f2f5;border-color:#cdd4dd;color:#606e80;cursor:not-allowed}
+button.main:not(:disabled){color:#fff;background:var(--blue);border-color:#0a3775}
+button.main:hover:not(:disabled){background:var(--blue-hover);color:#fff}
+:focus-visible{outline:2px solid #2d66be;outline-offset:-2px}
+input[type=checkbox]{accent-color:#174fa3;width:14px;height:14px;margin:0 4px 0 0;vertical-align:middle;cursor:pointer}
+.link{border:none;background:none;color:var(--blue);padding:1px 4px;font-size:12px}
+.link:hover{text-decoration:underline;background:none}
+#designMode[hidden],#drawMode[hidden],#drawActions[hidden],#designActions[hidden]{display:none!important}
+
+/* Unified Drawing Workbench (#drawMode) mirroring #designMode */
+#drawMode{
+  display:grid;
+  grid-template-columns:clamp(285px,24.5vw,365px) minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr) auto;
+  min-height:calc(100vh - 38px);
+  min-height:calc(100dvh - 38px);
+  background:var(--desk);
+}
+#drawRibbon,#drawStatus{grid-column:1/-1;min-width:0}
+#drawRibbon{background:#fff;border-bottom:1px solid #94a4ba}
+.draw-nav{display:flex;align-items:center;gap:8px;padding:4px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap;min-height:33px}
+#mixOpen{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;color:#fff;background:var(--blue);border-color:#0a3775;font-weight:600;font-size:12.5px}
+#mixOpen:hover{background:var(--blue-hover);color:#fff}
+#preset{flex:1;min-width:190px;max-width:440px;font-size:12.5px;padding:2px 6px;border-color:var(--line)}
+.draw-nav-acts{display:inline-flex;align-items:center;gap:4px}
+.draw-nav-acts button{font-size:12px;padding:2px 8px}
+.switch{margin-left:auto;background:#e3e9f2;border:1px solid #b5c3d6;border-radius:2px;padding:1px;display:inline-flex;gap:1px}
+.switch button{background:none;border:0;font-size:12px;padding:2px 11px;color:#354a66}
+.switch button.active{background:#fff;color:#123976;font-weight:650;box-shadow:0 1px 2px rgba(20,57,118,.15)}
+
+#drawMode.no-explorer{grid-template-columns:minmax(0,1fr)}
+#drawMode.no-explorer aside{display:none}
+#drawMode.no-explorer .workspace{grid-column:1/-1}
+.draw-bar{display:flex;align-items:center;gap:10px;padding:4px 10px;background:var(--face);font-size:12px;flex-wrap:wrap;min-height:42px}
+#drawExplorerToggle{background:transparent;border-color:transparent;padding:4px 8px;font-size:12.5px}
+#drawExplorerToggle[aria-pressed=true],#drawExplorerToggle:hover{color:#0d3978;border-color:#8cabdc;background:#deeaff}
+.draw-group{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.draw-group+.draw-group{padding-left:10px;border-left:1px solid #b4bfd0}
+.draw-bar label{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:#273b56}
+.draw-bar input[type=number]{width:64px;padding:2px 5px;text-align:right;font-size:12px}
+.draw-bar select{font-size:12px;padding:2px 5px}
+.toggles{gap:9px;flex-wrap:wrap;font-size:12px}
+
+#drawMode aside{
+  grid-column:1;grid-row:2;margin:4px 0 4px 4px;background:#fff;border:1px solid var(--panel-border);
+  min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden;
+}
+.draw-explorer-body{overflow:auto;min-height:0;scrollbar-width:thin}
+#drawMode aside details{font-size:12px;margin:0;padding:0 8px 8px;color:var(--ink)}
+#drawMode aside details:not([open]){padding-bottom:0}
+#drawMode aside summary{color:#1e3351;background:#edf1f7;cursor:pointer;font-weight:600;margin:0 -8px 6px;padding:5px 8px;border-block:1px solid #d1d9e5;user-select:none}
+#drawMode aside details p{margin:6px 0;color:var(--muted);line-height:1.55}
+code{font:12px ui-monospace,Menlo,Consolas,monospace;background:#edf2f8;color:#123d7a;padding:1px 4px;border-radius:2px}
+h2{font-size:13px;margin:0;font-weight:600}
+.details{justify-content:space-between}
+
+#builder{padding:2px 0 0;background:transparent;border:none;margin:0}
+.b-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px}
+.b-anchor{font-size:11.5px;color:#0e3d82;background:#e4efff;border:1px solid #b6cef2;padding:1px 7px;border-radius:2px;font-weight:600;max-width:155px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.b-acts{display:flex;gap:4px}
+.b-acts button{font-size:11.5px;padding:2px 7px}
+.b-row{display:flex;align-items:center;gap:5px;margin-bottom:6px;flex-wrap:wrap}
+.dirs{display:inline-flex;background:#e4eaf2;border:1px solid #bcc8d8;border-radius:2px;padding:1px;gap:1px}
+.dirs button{border:0;background:none;padding:2px 8px;font-size:12.5px;line-height:1.2}
+.dirs button.active{background:#fff;color:#0d3c82;font-weight:700;box-shadow:0 1px 2px rgba(20,45,80,.15)}
+#snapDist{width:50px;padding:2px 4px;font-size:12px}
+#snapChan{flex:1;min-width:100px;padding:2px 4px;font-size:12px}
+.palette{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin-bottom:6px}
+.palette button{font-size:11px;padding:4px 2px;text-align:center;border-color:#c4cfde;background:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.palette button:hover{border-color:var(--blue-border);background:var(--blue-soft);color:#092f70}
+.macros{display:flex;flex-wrap:wrap;gap:3px}
+.macros button{font-size:11px;padding:3px 6px;background:#edf3fb;border-color:#bacae0;color:#143868}
+.macros button:hover{background:#dceaff;border-color:var(--blue-border)}
+#nodeBar{margin-top:7px;padding-top:7px;border-top:1px dashed #c4d0df;display:flex;flex-direction:column;gap:5px}
+#nodeBar[hidden]{display:none}
+#nodeBar .b-row{margin:0}
+#nodeLabel{flex:1;min-width:0;padding:3px 6px;font-size:12px}
+#nodeBar button{font-size:11.5px;padding:2px 7px}
+
+textarea{display:block;width:100%;height:175px;padding:10px 11px;resize:vertical;font:12.5px/1.65 ui-monospace,Menlo,Consolas,monospace;color:#e3eefc;background:#152538;border:1px solid #2b4464;border-radius:2px;margin-top:2px;tab-size:2}
+textarea:focus{outline:2px solid #4c82d6;outline-offset:-1px}
+
+#arrayEditor{padding:6px 8px 8px;border-bottom:1px solid #d1d9e5;background:#fafcff}
+#arrayEditor .details{margin-bottom:4px}
+#mapPick{max-width:65%;font-size:12px;padding:2px 5px}
+#arrayEditor p{margin:5px 0 0;color:var(--muted);font-size:11.5px}
+#grid{display:grid;overflow:auto;max-height:170px;justify-content:safe center;margin-top:6px;gap:2px}
+#grid button{padding:0;width:22px;height:22px;display:grid;place-items:center;border:1px solid transparent;border-radius:2px;background:transparent}
+#grid button:hover{border-color:#7c9bc4;background:#edf4ff}
+#grid button:before{content:"";width:10px;height:10px;border-radius:50%;background:#1b4578;border:1px solid #1b4578}
+#grid [data-kind="."]:before{background:#fff;border-color:#93a7be}
+#grid [data-kind="*"]:before{outline:2px solid #c96a12;outline-offset:1px}
+#grid [data-kind="-"]:before{background:#dce5ef;border:none;width:9px;height:2px}
+#grid button:focus-visible{outline-offset:-2px}
+#mapStats{font-variant-numeric:tabular-nums}
+
+.workspace{
+  grid-column:2;grid-row:2;margin:4px;background:#fff;border:1px solid var(--panel-border);
+  min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;
+}
+.draw-canvas-head{min-height:28px;padding:3px 10px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--bar);border-bottom:1px solid var(--line);color:#142d51}
+.draw-canvas-head h2{font-size:12.5px;font-weight:600}
+#drawLinkBar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 10px;background:#eef4fb;border-bottom:1px solid #c4d3e6;font-size:12px;color:#1b365d;flex-wrap:wrap}
+#drawLinkBar.stale{background:#fff6e5;border-bottom-color:#e4c078;color:#6c4200}
+#drawLinkBar .link-info{display:inline-flex;align-items:center;gap:6px;min-width:0;font-weight:500}
+#drawLinkBar .link-badge{display:inline-block;padding:1px 6px;border-radius:2px;font-size:11px;font-weight:600;background:#d7e6fa;color:#0e3875;border:1px solid #9dbce5;white-space:nowrap}
+#drawLinkBar.stale .link-badge{background:#ffe5b4;color:#7a4800;border-color:#dfa952}
+#drawLinkBar .link-acts{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
+#drawLinkBar button{padding:2px 8px;font-size:11.5px;border-radius:2px}
+#drawLinkBar button.sync-hot{background:#c97a16;border-color:#a5620c;color:#fff}
+#drawLinkBar button.sync-hot:hover{background:#ad670e}
+.comp-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 6px;margin:6px 0}
+.comp-grid label{display:flex;align-items:center;gap:4px;font-size:11.5px;color:#243854;cursor:pointer}
+.comp-note{font-size:11px;color:#51657f;line-height:1.45;margin-top:5px}
+.mix-bind{display:flex;align-items:flex-start;gap:7px;padding:6px 8px;background:#eef4fb;border:1px solid #b8cde8;border-radius:2px;font-size:12px;color:#17365e;cursor:pointer}
+.mix-bind small{display:block;font-size:11px;color:#4a6585;margin-top:1px}
+#stats{font-size:12px;color:#314968;font-variant-numeric:tabular-nums}
+#channels{display:flex;flex-wrap:wrap;gap:4px;padding:5px 10px;background:#f4f7fb;border-bottom:1px solid var(--grid)}
+#channels:empty{display:none}
+#channels button{font-size:11.5px;display:inline-flex;align-items:center;padding:2px 8px;gap:5px;border-color:#c2cedd;background:#fff}
+#channels button[aria-pressed=true]{border-color:var(--blue);background:#e3eeff;color:#0e3778;font-weight:600}
+#channels i{display:inline-block;border-radius:50%;width:8px;height:8px}
+.stage{flex:1;min-height:200px;overflow:auto;display:flex;align-items:safe center;justify-content:safe center;padding:12px 18px;background:radial-gradient(#dce3ec .7px,transparent .7px) 0 0/16px 16px,#fbfcfe}
+#sheet{width:100%;max-width:1180px}
+#sheet svg{display:block;width:100%;height:auto;max-height:calc(100vh - 238px);filter:drop-shadow(0 2px 8px rgba(20,40,70,.06))}
+#sheet.stale{opacity:.34}
+#sheet svg>polygon,#sheet svg>polyline,#sheet svg>text{pointer-events:none}
+#sheet .optic-node{cursor:pointer;pointer-events:all}
+#sheet .optic-node:hover{filter:drop-shadow(0 0 3px rgba(20,77,158,.52))}
+#sheet .optic-node.selected-node{filter:drop-shadow(0 0 4px rgba(20,77,158,.92))}
+#foot{color:#4b5e76;font-size:11.5px;padding:4px 10px;background:#f4f6fa;border-top:1px solid var(--grid);margin:0}
+
+#drawStatus{
+  grid-row:3;display:flex;align-items:center;justify-content:space-between;gap:14px;
+  background:var(--status);color:#e8f1ff;padding:3px 10px;font-size:12px;min-height:24px;
+}
+#drawStatus strong{font-weight:500;color:#fff;white-space:nowrap}
+#status{color:#dceaff;font-size:12px;text-align:right;flex:1;min-height:0;line-height:1.4}
+#status.error{color:#ffe1e4;background:#8c1828;padding:0 6px;border-radius:2px;font-weight:600}
+#status.warn{color:#fff0cc;background:#7c4700;padding:0 6px;border-radius:2px}
+
+/* Unified Compose Modules Dialog matching #mDialog & #dProposal */
+#moduleDialog{border:1px solid #536681;border-radius:3px;width:min(1060px,96vw);max-width:96vw;max-height:94vh;padding:0;color:var(--ink);background:#fff;box-shadow:0 14px 50px #0e1f4040;overflow:hidden}
+#moduleDialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#moduleDialog::backdrop{background:#0f1c3345}
+.mix-head{display:flex;align-items:center;justify-content:space-between;padding:8px 14px;gap:10px;background:#224775;color:#fff}
+.mix-head h2{font-size:15px;margin:0;color:#fff}
+.mix-head .mix-muted{color:#d5e4ff;font-size:12px;margin-top:2px}
+.mix-head button{background:none;border:1px solid rgba(255,255,255,.3);color:#fff;padding:3px 10px;font-size:12px}
+.mix-head button:hover{background:#fff;color:#143a75;text-decoration:none}
+.mix-body{display:grid;grid-template-columns:265px minmax(0,1fr);min-height:0;overflow:auto}
+.mix-controls{padding:12px 14px;font-size:12.5px;border-right:1px solid var(--grid);background:#fafbfd}
+.mix-choice{border:1px solid #c9d4e3;display:flex;align-items:center;gap:8px;border-radius:2px;padding:5px 8px;margin-top:5px;cursor:pointer;font-weight:600;background:#fff}
+.mix-choice:has(input:checked){background:#edf4ff;border-color:#6895d6}
+.mix-choice small{display:block;color:var(--muted);font-weight:400;font-size:11px}
+.mix-choice i{width:4px;height:26px;border-radius:2px;flex:none}
+.mix-controls .controls{margin:8px 0;justify-content:space-between}
+.mix-controls select{padding:2px 6px;font-size:12px}
+.mix-controls .row{gap:14px;margin:8px 0 4px}
+.mix-result{display:flex;flex-direction:column;min-width:0;gap:8px;background:#f3f6fa;padding:12px 16px}
+.mix-stats{font-size:12.5px;line-height:1.5;font-variant-numeric:tabular-nums;color:#18365e;font-weight:600}
+.mix-muted{font-size:12px;line-height:1.5;color:var(--muted)}
+#mixInfo.warn{color:var(--warn)}
+#mixPreview{flex:1;display:grid;align-content:center;min-height:170px;background:#fff;border:1px solid var(--grid);padding:8px}
+#mixPreview svg{display:block;width:100%;height:auto;max-height:54vh}
+.mix-footer{display:flex;align-items:center;justify-content:space-between;padding:8px 14px;gap:10px;background:#eef1f6;border-top:1px solid #c4cedb}
+.mix-footer button{padding:5px 14px}
+
+@media screen and (min-width:1020px) and (min-height:680px){
+  body:has(#drawMode:not([hidden])){display:grid;grid-template-rows:auto minmax(0,1fr);height:100vh;height:100dvh;overflow:hidden}
+  #drawMode{min-height:0;height:100%}
+}
+@media(max-width:920px){
+  #drawMode{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto;min-height:unset}
+  #drawMode aside{grid-column:1;grid-row:3;margin:4px;max-height:460px}
+  .workspace{grid-column:1;grid-row:2;margin:4px;min-height:320px}
+  #drawStatus{grid-row:4}
+  #sheet svg{max-height:52vh}
+}
+@media(max-width:730px){
+  header > .row > span{display:none}
+  .mix-body{grid-template-columns:1fr}
+  .mix-controls{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:10px;border-right:none;border-bottom:1px solid var(--grid)}
+  .mix-choice{padding:5px;gap:4px;font-size:12px;margin:0}
+  .mix-controls .details{grid-column:1/-1}
+  .mix-choice small{font-size:10px}
+  .mix-controls .controls{display:grid;gap:3px;margin:4px 0}
+  .mix-footer{flex-wrap:wrap;padding:8px 10px}
+  .mix-footer .row{margin-left:auto}
+  #mixPreview svg{max-height:42vh}
+}
+@media print{
+  html,body,#drawMode,.stage,.workspace,#sheet,#sheet svg{display:block!important;height:auto!important;min-height:0!important;max-height:none!important;box-shadow:none!important;background:#fff!important;filter:none!important;margin:0!important;padding:0!important;border:none!important;overflow:visible!important}
+  header,#drawRibbon,#drawMode aside,.draw-canvas-head,#drawLinkBar,#drawStatus,#foot,#channels,#designMode,#moduleDialog{display:none!important}
+  #sheet svg{width:100%!important;height:auto!important}
+}
+</style>
+<link rel="stylesheet" href="design.css">
+<style id="pageSize"></style>
+</head>
+<body>
+<header>
+ <div class="row">
+   <svg width="35" height="32" viewBox="0 0 35 32" aria-hidden="true"><path d="M0 23H26V5H9V23M26 5H35" fill="none" stroke="#098879" stroke-width="2.5"/><path d="M4 28L14 18M21 10L31 0M4 10L14 0M21 28L31 18" stroke="#17384a" stroke-width="2.7"/></svg>
+   <h1>光路工作台</h1><span>冷原子设计 · 论文出图</span>
+   <div class="mode-tabs" role="tablist" aria-label="工作模式">
+     <button type="button" id="tabDesign" role="tab" aria-selected="false">① 光路设计</button>
+     <span class="mode-flow" aria-hidden="true">→</span>
+     <button type="button" id="tabDraw" class="active" role="tab" aria-selected="true">② 论文出图</button>
+   </div>
+ </div>
+ <div class="row">
+   <div class="row" id="drawActions"><button id="save">保存光路</button><button id="svg">SVG</button><button id="pdf">打印 / PDF</button><button class="main" id="png">导出 PNG</button></div>
+   <div class="row" id="designActions" hidden><button type="button" id="dExportZmx">导出 .zmx</button><button type="button" id="dExportBom">装调 BOM</button><button type="button" id="dExportJson">保存设计</button><button type="button" class="main" id="dSendToDraw">生成论文图 →</button></div>
+   <button type="button" id="langToggle" title="切换中文 / English 界面" aria-label="切换语言">EN</button>
+ </div>
+</header>
+<main id="drawMode">
+<div id="drawRibbon" aria-label="论文出图工具栏">
+  <div class="draw-nav">
+    <button type="button" id="mixOpen" aria-haspopup="dialog"><span>组合冷原子光路</span><span aria-hidden="true">＋</span></button>
+    <select id="preset" aria-label="光路模板"></select>
+    <div class="draw-nav-acts">
+      <button type="button" id="open">打开文件</button><input type="file" hidden id="file" accept=".txt,.opt,.json">
+      <button type="button" id="reset">恢复模板</button>
+    </div>
+    <div class="switch" role="group" aria-label="视图视角"><button type="button" id="oblique" class="active">斜视</button><button type="button" id="top">俯视</button></div>
+  </div>
+  <div class="draw-bar">
+    <button type="button" id="drawExplorerToggle" aria-pressed="true" title="展开或收起左侧绘图浏览器">绘图浏览器</button>
+    <div class="draw-group" style="padding-left:10px;border-left:1px solid #b4bfd0">
+      <label for="journalPreset">期刊规范 <select id="journalPreset" aria-label="期刊排版一键预设"><option value="">自定义…</option><option value="nature-1col">Nature / Science 单栏 (89 mm)</option><option value="nature-2col">Nature / Science 双栏 (183 mm)</option><option value="prl-1col">PRL / PRA 单栏 (86 mm)</option><option value="prl-2col">PRL / PRA 双栏 (178 mm)</option><option value="optica-1col">Optica / OE 单栏 (84 mm)</option><option value="optica-2col">Optica / OE 双栏 (173 mm)</option><option value="general-2col">通用双栏 (180 mm)</option></select></label>
+      <label for="width">栏宽 <select id="width"><optgroup label="常用栏宽"><option value="180">180 mm 通用双栏</option><option value="120">120 mm 1.5 栏</option><option value="89">89 mm Nature 单栏</option></optgroup><optgroup label="期刊规范"><option value="183">183 mm Nature 双栏</option><option value="86">86 mm PRL 单栏</option><option value="178">178 mm PRL 双栏</option><option value="84">84 mm Optica 单栏</option><option value="173">173 mm Optica 双栏</option></optgroup></select></label>
+      <label for="dpi">DPI <select id="dpi"><option>600</option><option>400</option><option>300</option></select></label>
+      <label for="wave">默认波长 <input id="wave" type="number" step="any" value="532" min="200" max="3000"> nm</label>
+    </div>
+    <div class="draw-group toggles">
+      <label><input id="labels" type="checkbox" checked>元件名</label>
+      <label><input id="arrows" type="checkbox" checked>方向箭头</label>
+      <label><input id="projection" type="checkbox">地面投影</label>
+      <label id="mapToggle"><input type="checkbox" id="maps" checked>位点图</label>
+      <label id="fanToggle"><input type="checkbox" id="fan" checked>多焦点</label>
+      <label id="dimToggle" hidden><input id="dim" type="checkbox">淡化其他器件</label>
+    </div>
+  </div>
+</div>
+<aside aria-label="绘图浏览器">
+ <h2 class="d-caption">绘图浏览器　Schematic Explorer</h2>
+ <div class="draw-explorer-body">
+  <details open>
+   <summary>元件拼接面板 · Component Palette</summary>
+   <div id="builder" aria-label="元件拼接面板">
+     <div class="b-head">
+       <span class="b-anchor" id="snapAnchor" title="点击画布上的任意元件可切换拼接起点">起点：—</span>
+       <div class="b-acts"><button type="button" id="undoBtn" disabled>撤销</button><button type="button" id="blankBtn">空白起步</button></div>
+     </div>
+     <div class="b-row">
+       <div class="dirs" role="group" aria-label="拼接方向">
+         <button type="button" data-dir=">" class="active" title="向右">→</button>
+         <button type="button" data-dir="^" title="向上">↑</button>
+         <button type="button" data-dir="v" title="向下">↓</button>
+         <button type="button" data-dir="<" title="向左">←</button>
+       </div>
+       <select id="snapDist" aria-label="间距"><option value="2.5">2.5</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option></select>
+       <select id="snapChan" aria-label="光路通道">
+         <option value="auto">延续当前通道</option>
+         <option value="852 trap">852 静态光镊</option>
+         <option value="852 move">852 移动光镊</option>
+         <option value="780 read">780 荧光读出</option>
+         <option value="780 cool">780 冷却光</option>
+         <option value="795 address">795 局域拉曼</option>
+         <option value="420 blue">420 里德堡蓝</option>
+         <option value="1013 ir">1013 里德堡红</option>
+         <option value="532">532 通用绿光</option>
+         <option value="1064">1064 通用红外</option>
+       </select>
+     </div>
+     <div class="palette" id="palette" aria-label="点击拼接单个元件">
+       <button type="button" data-add="M">反射镜 M</button>
+       <button type="button" data-add="DM">二向 DM</button>
+       <button type="button" data-add="PBS">PBS</button>
+       <button type="button" data-add="BS">分束 BS</button>
+       <button type="button" data-add="L">透镜 L</button>
+       <button type="button" data-add="F">束腰 F</button>
+       <button type="button" data-add="HWP">半波片</button>
+       <button type="button" data-add="QWP">四分波片</button>
+       <button type="button" data-add="AOM">AOM</button>
+       <button type="button" data-add="AODX">AOD X</button>
+       <button type="button" data-add="AODY">AOD Y</button>
+       <button type="button" data-add="SLM">SLM</button>
+       <button type="button" data-add="OL">物镜 OL</button>
+       <button type="button" data-add="TL">管透镜</button>
+       <button type="button" data-add="Filter">滤光片</button>
+       <button type="button" data-add="Atoms">原子腔</button>
+       <button type="button" data-add="sCMOS">sCMOS</button>
+       <button type="button" data-add="PD">探测 PD</button>
+       <button type="button" data-add="Shaper">整形器</button>
+       <button type="button" data-add="Dump">光阱</button>
+     </div>
+     <div class="macros" id="macros" aria-label="一键拼接常用光学模块">
+       <button type="button" data-macro="4f">+ 4f 望远镜</button>
+       <button type="button" data-macro="aod">+ 正交 AOD</button>
+       <button type="button" data-macro="readout">+ 荧光读出臂</button>
+       <button type="button" data-macro="slm4f">+ SLM 中继</button>
+       <button type="button" data-macro="pol">+ 偏振探测</button>
+     </div>
+     <div id="nodeBar" hidden>
+       <div class="b-row">
+         <input id="nodeLabel" type="text" placeholder="自定义标签，如 ^{87}Rb / 5S_{1/2}" aria-label="已选元件标签">
+         <button type="button" id="applyLabel">改标签</button>
+       </div>
+       <div class="b-row">
+         <span style="font-size:11.5px;color:#435570">束宽</span>
+         <button type="button" data-rad="">默认</button>
+         <button type="button" data-rad=".05">收束 .05</button>
+         <button type="button" data-rad=".38">宽束 .38</button>
+       </div>
+     </div>
+   </div>
+  </details>
+  <details open>
+   <summary><label for="source">光路脚本 · Schematic DSL</label></summary>
+   <textarea id="source" spellcheck="false" autocapitalize="off" aria-describedby="usage"></textarea>
+  </details>
+  <div id="arrayEditor" hidden>
+    <div class="details"><h2>原子位点 · @sites</h2><select id="mapPick" aria-label="选择位点图"></select></div>
+    <div class="b-row" style="margin-top:5px">
+      <button type="button" id="importSites" title="导入实验占据矩阵 CSV / JSON 或相机荧光灰度图">导入矩阵 (CSV/JSON)</button>
+      <input id="siteThreshold" type="number" step="any" placeholder="阈值(可选)" aria-label="荧光二值化阈值" style="flex:1;min-width:78px">
+      <input id="sitesFile" type="file" accept=".csv,.tsv,.txt,.json" hidden>
+    </div>
+    <div id="grid" aria-label="原子位点编辑"></div>
+    <p id="mapStats"></p>
+    <p id="mapFidelity" style="font-size:11.5px;color:#123d7a;font-weight:600;margin:4px 0"></p>
+    <p id="mapHint">点击位点，在空位、原子、选中和无阱之间切换。</p>
+  </div>
+  <details id="composerBox">
+   <summary>多面板论文拼图 · Figure Composer</summary>
+   <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px">
+     <label style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px">拼图排布
+       <select id="compLayout" style="flex:1;padding:2px 5px;font-size:12px">
+         <option value="single">单图 (仅光路)</option>
+         <option value="stack">上下排布 (a 上 · b,c 下)</option>
+         <option value="side">左右排布 (a 左 · b,c 右)</option>
+       </select>
+     </label>
+     <div class="comp-grid" aria-label="附加设计仿真子图">
+       <label><input type="checkbox" id="compPanelLayout" data-panel="layout">2D 光线追迹</label>
+       <label><input type="checkbox" id="compPanelSpot" data-panel="spot">点列图 Spot</label>
+       <label><input type="checkbox" id="compPanelWavefront" data-panel="wavefront">波前 &amp; 2D PSF</label>
+       <label><input type="checkbox" id="compPanelMtf" data-panel="mtf">衍射 MTF</label>
+       <label><input type="checkbox" id="compPanelBeam" data-panel="beam">高斯束宽</label>
+       <label><input type="checkbox" id="compMetrics">底部性能铭牌</label>
+     </div>
+     <div class="b-row">
+       <button type="button" id="compPresetFig1" style="flex:1;font-size:11.5px;padding:3px 6px">一键 Figure 1 (光路+点列+波前)</button>
+       <button type="button" id="compClear" style="font-size:11.5px;padding:3px 7px">重置单图</button>
+     </div>
+     <div class="comp-note" id="compNote">勾选子图即可把「光路设计」中的实时仿真性能图拼入当前论文画布，按期刊栏宽无损导出 SVG / PNG / PDF。</div>
+   </div>
+  </details>
+  <details id="usage">
+   <summary>语法与元件速查 · Syntax Reference</summary>
+   <p><code>&gt; &lt; ^ v</code> 向右、左、上、下传播。默认间距为 3，<code>&gt;6</code> 表示向右 6 个单位。<code>PD1@.05</code> 设定束半径。</p>
+   <p><code>L1 = 透镜 / f = 100 mm</code> 自定义两行标注，<code>^{87}Rb</code> / <code>5S_{1/2}</code> 支持上下标，<code>#</code> 为注释。</p>
+   <p><code>852 trap: Laser &gt; OL &gt; Atoms</code> 定义冷原子通道（<code>trap / move / address / global / blue / ir / read / cool / pump / repump / shield</code>）。</p>
+   <p><code>@sites Loaded | oo./.*o</code> 声明 1–4 幅位点图（<code>o</code> 原子、<code>.</code> 空位、<code>*</code> 选中、<code>-</code> 无阱）。</p>
+   <p><code>[Detection] ... []</code> 分区；<code>L1 &gt; F &gt; L2</code> 束腰；<code>CAM ~ PC ~ SLM</code> 反馈线；<code>&gt;4,1.3</code> 离轴偏移；<code>L2'</code> 共面通光点。</p>
+  </details>
+ </div>
+</aside>
+<div class="workspace" aria-label="矢量画布工作区">
+ <div class="draw-canvas-head"><h2>矢量光路画布　Vector Canvas</h2><span id="stats"></span></div>
+ <div id="drawLinkBar" aria-label="设计与出图联动栏">
+   <div class="link-info"><span class="link-badge" id="drawLinkBadge">独立光路</span><span id="drawLinkText">可点击右侧按钮将当前通道送入「光路设计」做定量光线追迹</span></div>
+   <div class="link-acts">
+     <button type="button" id="drawSyncDesign" hidden>同步最新设计</button>
+     <button type="button" id="drawEditInDesign" hidden>← 回到设计台修改</button>
+     <button type="button" id="drawToDesign">→ 送入设计台校核</button>
+   </div>
+ </div>
+ <div id="channels" role="group" aria-label="单独查看或导出光路通道"></div>
+ <div class="stage"><div id="sheet"></div></div>
+ <div id="foot">间距与束宽用相对单位。通道颜色及共轴色带仅作示意，物镜后的五个焦点代表阵列截面，位点排布以底部示意为准。</div>
+</div>
+<div id="drawStatus"><strong>矢量绘图模式</strong><span id="status" role="status" aria-live="polite"></span></div>
+</main>
+<section id="designMode" hidden aria-label="冷原子光路设计工作台">
+  <div id="dRibbon">
+    <div class="d-nav">
+      <div id="dGroups" role="group" aria-label="功能区">
+        <button data-group="setup">设置</button><button data-group="analysis">分析</button>
+        <button data-group="optimize" aria-pressed="true">优化</button><button data-group="tolerance">公差</button>
+      </div>
+      <select id="dPreset" aria-label="设计模板"></select>
+    <button type="button" id="dLoadArray" title="切换至 NA 0.55 原像面示例，可撤销" hidden>载入 5×5 示例</button>
+    <button type="button" id="dImportZmx">导入处方或报告</button><input type="file" hidden id="dZmxFile" accept=".zmx,.ZMX,.json,.txt">
+    <div class="d-history">
+      <button type="button" id="dUndo" title="⌘ / Ctrl + Z" disabled>↶ 撤销</button>
+      <button type="button" id="dRedo" title="⌘ / Ctrl + Shift + Z" disabled>↷ 重做</button>
+    </div>
+    </div>
+    <div class="d-bar">
+      <button id="dExplorerToggle" aria-pressed="true" aria-controls="dExplorer" data-icon="panes">系统浏览器</button>
+      <div data-tools="setup" hidden>
+        <button data-system="dAperture" data-icon="aperture">孔径与光束</button>
+        <button data-system="dWaveGroup" data-icon="wave">波长</button>
+        <button data-system="dFields" data-icon="fields">视场</button>
+        <button data-system="dSynthesis" data-icon="lens">4f 选型</button>
+        <button data-system="dPaper" data-icon="paper">出图设置</button>
+      </div>
+      <div data-tools="analysis" hidden>
+        <button data-open="summary" data-icon="lens">2D 布局</button>
+        <button data-open="spot" data-icon="fields">点列图</button>
+        <button data-open="beam" data-icon="rays">光束包络</button>
+        <button data-open="zernike" data-icon="bars">波前像差</button>
+        <button data-curve="mtf" data-icon="bars" title="标量衍射与几何 MTF">MTF</button>
+        <button data-curve="fan" data-icon="rays" title="Ray Fan / OPD Fan">光线扇 / OPD</button>
+        <button data-curve="field" data-icon="lens" title="Field Curvature &amp; Distortion">场曲与畸变</button>
+        <button id="dPsfShortcut" data-icon="aperture">FFT 复核</button>
+      </div>
+      <div data-tools="optimize">
+        <button id="dMerit" data-icon="variable" aria-haspopup="dialog" title="Merit Function Editor">评价函数</button>
+        <button id="dThroughFocus" data-icon="rays" title="只扫描像面前最后一段空气间距，先对比再应用">焦面扫描</button>
+        <button id="dOptFocus" data-icon="focus">自动对焦优化</button>
+        <button id="dOpt4f" data-icon="relay">4f 远心优化</button>
+        <button id="dOptDesens" data-icon="bars">降低装调敏感度</button>
+        <button id="dOnly" data-icon="variable">只优化选中行</button>
+        <button id="dLock" data-icon="lock">全部锁定</button>
+      </div>
+      <div data-tools="tolerance" hidden>
+        <button data-open="tol" data-icon="variable">公差设置</button>
+        <button id="dTolShortcut" data-icon="bars">灵敏度与蒙特卡洛</button>
+      </div>
+    <div class="d-compare">
+      <button type="button" id="dStoreRef">设为基准</button>
+      <label><input id="dCompare" type="checkbox" disabled>叠加基准</label>
+      <button type="button" id="dRestoreRef" disabled>恢复基准</button>
+    </div>
+    </div>
+  </div>
+  <div id="dMessage" hidden role="status"></div>
+  <div id="dExplorer" aria-label="系统浏览器">
+    <h2 class="d-caption">系统浏览器　System Explorer</h2>
+    <div class="d-system-body">
+      <details open id="dAperture">
+        <summary>孔径与前面光 · Aperture</summary>
+        <label>孔径类型 <select id="dApType" aria-label="孔径类型">
+          <option value="gaussian">高斯自动 (2.5w₀)</option>
+          <option value="epd">入瞳直径 (EPD)</option>
+          <option value="float_stop">光阑通光 (Float)</option>
+        </select></label>
+        <label>入瞳 EPD (mm)<input id="dEpd" type="number" step="0.1" min="0.1" max="200" value="5.5"></label>
+        <label>切趾分布 <select id="dApod" aria-label="切趾分布">
+          <option value="gaussian">高斯切趾 (Gaussian)</option>
+          <option value="uniform">均匀入瞳 (Uniform)</option>
+        </select></label>
+        <label title="Zemax 高斯切趾因子 G = (R_pupil / w₀)²">切趾因子 G<input id="dApodG" type="number" step="0.05" min="0.01" max="50" value="1.5625"></label>
+        <div id="dApSummary" class="d-sys-meta"></div>
+        <label>入射束腰 w₀ (mm)<input id="dW0" type="number" step="0.1" min="0.1" max="50" value="2.2"></label>
+        <label title="入射光腰相对入瞳面的轴向偏移 (mm)，0 表示准直光腰位于入瞳">腰位偏移 z₀ (mm)<input id="dZ0" type="number" step="1" min="-5000" max="5000" value="0"></label>
+        <label>光束质量 M²<input id="dM2" type="number" step="0.05" min="1" max="5" value="1.05"></label>
+        <label>单阱功率 P (mW)<input id="dPower" type="number" step="0.1" min="0.05" value="1.5"></label>
+        <label>入射偏振 <select id="dPol" aria-label="入射偏振">
+          <option value="H">H 线偏振</option>
+          <option value="V">V 线偏振</option>
+          <option value="RCP">RCP 右旋圆</option>
+          <option value="LCP">LCP 左旋圆</option>
+          <option value="unpolarized">非偏振</option>
+        </select></label>
+        <label>原子种类 <select id="dSpecies" aria-label="原子种类">
+          <option value="Rb87">⁸⁷Rb</option>
+          <option value="Cs133">¹³³Cs</option>
+          <option value="Sr88">⁸⁸Sr</option>
+          <option value="Yb171">¹⁷¹Yb</option>
+        </select></label>
+      </details>
+      <details open id="dWaveGroup">
+        <summary>波长 · Wavelengths</summary>
+        <div class="d-sys-bar">
+          <select id="dWavePreset" aria-label="波长预设">
+            <option value="">套用波长预设…</option>
+            <option value="rb87_3">Rb-87 三色 (813/780/795)</option>
+            <option value="rb87_2">Rb-87 双色 (852/780)</option>
+            <option value="cs133_2">Cs-133 双色 (935/852)</option>
+            <option value="rb87_ryd">Rb-87 里德堡 (852/420/1013)</option>
+            <option value="fdc">可见光 F, d, C</option>
+          </select>
+          <button type="button" id="dWaveAdd" class="d-mini-btn" title="添加波长">＋</button>
+        </div>
+        <table class="d-sys-tbl" aria-label="波长数据表">
+          <thead><tr><th title="主波长 PWAV">主</th><th>λ (nm)</th><th>权重</th><th></th></tr></thead>
+          <tbody id="dWaveBody"></tbody>
+        </table>
+        <div id="dWaveSummary" class="d-sys-meta"></div>
+      </details>
+      <details open id="dFields">
+        <summary>视场 · Fields (Angle °)</summary>
+        <label>最大视场角 (°)<input id="dFieldMax" type="number" step="0.1" min="0" max="45" value="0.7"></label>
+        <div class="d-sys-bar">
+          <select id="dFieldPreset" aria-label="视场分布">
+            <option value="">生成视场分布…</option>
+            <option value="equal_angle">等角度 (0 / 0.5 / 1)</option>
+            <option value="equal_area">等面积 (0 / 0.707 / 1)</option>
+            <option value="2d_diag">2D 含 45° 对角 (4 场)</option>
+            <option value="array5x5">5×5 阵列表征场 (6 场)</option>
+          </select>
+          <button type="button" id="dFieldAdd" class="d-mini-btn" title="添加视场">＋</button>
+        </div>
+        <table class="d-sys-tbl" aria-label="视场数据表">
+          <thead><tr><th>#</th><th>X (°)</th><th>Y (°)</th><th>权重</th><th></th></tr></thead>
+          <tbody id="dFieldBody"></tbody>
+        </table>
+        <div class="d-sys-bar">
+          <button type="button" id="dSetVig" class="d-mini-btn" title="按真实光线追迹自动计算各视场 Zemax 渐晕因子">自动渐晕</button>
+          <button type="button" id="dClearVig" class="d-mini-btn" title="将所有视场渐晕因子清零">清除</button>
+          <button type="button" id="dToggleVig" class="d-mini-btn" aria-pressed="false" title="展开/收起 VDX/VDY/VCX/VCY 渐晕因子表">渐晕因子</button>
+        </div>
+        <div id="dVigWrap" hidden>
+          <table class="d-sys-tbl d-vig-tbl" aria-label="视场渐晕因子表">
+            <thead><tr><th>#</th><th title="X 瞳偏心 VDX">VDX</th><th title="Y 瞳偏心 VDY">VDY</th><th title="X 瞳压缩 VCX">VCX</th><th title="Y 瞳压缩 VCY">VCY</th></tr></thead>
+            <tbody id="dVigBody"></tbody>
+          </table>
+        </div>
+        <div id="dFieldSummary" class="d-sys-meta"></div>
+      </details>
+      <details id="dGlassCoat">
+        <summary>玻璃与镀膜 · Glass &amp; Coating</summary>
+        <label>镀膜策略 <select id="dCoating" aria-label="全局镀膜策略">
+          <option value="auto">按型号自动推断</option>
+          <option value="AR-B">AR-B (650–1050 nm)</option>
+          <option value="AR-A">AR-A (350–700 nm)</option>
+          <option value="AR-C">AR-C (1050–1700 nm)</option>
+          <option value="AR-UV">AR-UV (250–450 nm)</option>
+          <option value="AR-COLD-ATOM">冷原子 AR (775–860 nm)</option>
+          <option value="UNCOATED">无镀膜 (Fresnel)</option>
+        </select></label>
+        <div id="dTransSummary" class="d-sys-meta"></div>
+        <div class="d-sys-bar">
+          <button type="button" id="dImportAgf" class="d-mini-btn" title="导入 Zemax .AGF 玻璃库（支持 Formula 1/2）">导入 .AGF</button>
+          <button type="button" id="dGlassSample" class="d-mini-btn" title="填入 N-LASF9 示例 Sellmeier 系数">示例 N-LASF9</button>
+          <input id="dAgfFile" type="file" accept=".agf,.AGF,.txt" hidden>
+        </div>
+        <div class="d-glass-form">
+          <input id="dGlassName" type="text" placeholder="玻璃名 (如 N-LASF9)" aria-label="自定义玻璃名称">
+          <input id="dGlassB" type="text" placeholder="B1, B2, B3" aria-label="Sellmeier 系数 B1,B2,B3">
+          <input id="dGlassC" type="text" placeholder="C1, C2, C3 (μm²)" aria-label="Sellmeier 系数 C1,C2,C3">
+          <button type="button" id="dGlassAdd" class="d-mini-btn">＋ 添加自定义玻璃</button>
+        </div>
+        <table class="d-sys-tbl" id="dGlassTbl" aria-label="自定义玻璃表" hidden>
+          <thead><tr><th>玻璃</th><th>n(λ)</th><th>来源</th><th></th></tr></thead>
+          <tbody id="dGlassBody"></tbody>
+        </table>
+        <div id="dGlassSummary" class="d-sys-meta"></div>
+      </details>
+    <p class="d-note" id="dNote"></p>
+    <details class="d-box" id="dSynthesis">
+      <summary>一键综合 4f 光镊商售透镜</summary>
+      <div class="d-grid2" style="margin-top:8px">
+        <label>高 NA 物镜
+          <select id="sObj">
+            <option value="OBJ-NA055-F20">NA 0.55 · f=20</option>
+            <option value="OBJ-NA065-F18">NA 0.65 · f=18</option>
+            <option value="OBJ-NA070-F15">NA 0.70 · f=15</option>
+            <option value="OBJ-NA050-F26">NA 0.50 · f=26</option>
+          </select>
+        </label>
+        <label>石英真空窗 (mm)<input id="sWin" type="number" step="0.5" min="0" max="12" value="4.0"></label>
+        <label>瞳面填充 (%)<input id="sFill" type="number" step="5" min="40" max="100" value="75"></label>
+        <label style="justify-content:center"><span style="display:inline-flex;align-items:center;gap:5px;margin-top:14px"><input id="sTwoInch" type="checkbox" style="width:auto">选用 2" AC508</span></label>
+      </div>
+      <button type="button" id="dSynthBtn" style="width:100%;margin-top:9px">自动选型 Thorlabs 4f 并对焦</button>
+    </details>
+    <details class="d-box" id="dPaper" open><summary>论文图预览</summary>
+    <div class="row">
+      <label>出图栏宽 <select id="dPaperWidth">
+        <option value="89">89 mm</option><option value="86">86 mm</option><option value="120">120 mm</option>
+        <option value="84">84 mm</option><option value="173">173 mm</option><option value="178">178 mm</option><option value="180">180 mm</option><option value="183">183 mm</option>
+      </select></label>
+      <label class="d-inline"><input type="checkbox" id="dDetail">标注型号与参数</label>
+    </div>
+    <div class="row" style="margin-top:4px;gap:8px;flex-wrap:wrap">
+      <label class="d-inline"><input type="checkbox" id="dIncludeSites">嵌入阵列位点图</label>
+      <label class="d-inline"><input type="checkbox" id="dIncludeMetrics">附带性能铭牌</label>
+      <label>多面板 <select id="dPaperPanels">
+        <option value="none">仅光路示意图</option>
+        <option value="spot+wf">光路 + 点列 + 波前/PSF</option>
+        <option value="layout+spot+mtf">光路 + 追迹 + 点列 + MTF</option>
+        <option value="layout+spot+wf">光路 + 追迹 + 点列 + 波前</option>
+      </select></label>
+    </div>
+    <div><div id="dPreview" aria-label="论文图预览"></div><span id="dPreviewInfo"></span></div>
+    <details style="font-size:12px;line-height:1.65;color:#305367">
+      <summary>器件来源与模型假设</summary><div id="dModels"></div>
+    </details>
+    <p class="d-note">.zmx 逐面导出多片物镜，等效物镜按近轴面交换。保留窗补和公差请保存设计 JSON。绘图编辑不会反向修改设计。</p>
+    </details>
+    </div>
+  </div>
+  <div class="d-side" aria-label="编辑光学处方">
+    <div class="d-card" id="dLens">
+      <div class="d-card-head">
+        <h3>镜头数据编辑器　Lens Data Editor</h3>
+        <div class="row" style="gap:6px">
+          <select id="dAddKind" style="padding:4px 8px;font-size:12px">
+            <option value="DOUBLET">消色差双胶合 AC254</option>
+            <option value="SINGLET">平凸单透镜 LA1</option>
+            <option value="SURFACE">自定义表面 (STANDARD / EVENASPH)</option>
+            <option value="PLATE">二向色镜 / PBS</option>
+            <option value="WINDOW">石英真空窗</option>
+            <option value="OBJECTIVE">等效高 NA 物镜</option>
+            <option value="REAL_OBJECTIVE">多片物镜 · NA 0.55</option>
+          </select>
+          <button type="button" id="dAddComp" style="padding:4px 10px;font-size:12px">+ 插入</button>
+          <button type="button" id="dToggleSurf" style="padding:4px 10px;font-size:12px">逐面 LDE</button>
+        </div>
+      </div>
+      <div class="d-tbl-wrap" id="dLensScroll">
+        <table class="d-tbl">
+          <thead><tr>
+            <th>面号</th><th>元件</th><th class="d-extra d-comment">注释 Comment</th><th title="元件出射面至下一个元件的距离">后间距 d (mm)</th>
+            <th title="勾选允许优化的后间距">优化 V</th><th>型号 / 类型</th><th>翻转 / 参数</th>
+            <th class="d-extra">z (mm)</th><th class="d-extra">2w (mm)</th><th title="通光半径与光束半径之比">CA/w</th><th aria-label="移除"></th>
+          </tr></thead>
+          <tbody id="ldeBody"></tbody>
+        </table>
+      </div>
+      <div id="surfWrap" hidden>
+        <div class="d-surf-bar">
+          <button type="button" id="dSurfAdd" class="d-mini-btn">+ 插入面</button>
+          <button type="button" id="dSurfExpand" class="d-mini-btn" title="将选中复合元件拆分为独立表面">展开当前元件</button>
+          <span class="d-hint" id="dSurfHint">点击 STO 切换光阑 · Radius 填 ∞ 或 0 为平面 · 均支持撤销</span>
+        </div>
+        <div class="d-tbl-wrap">
+          <table class="d-tbl">
+            <thead><tr>
+              <th class="d-tc">Surf</th><th>Type</th><th>Comment</th><th class="d-tr">Radius (mm)</th>
+              <th class="d-tr">Thickness (mm)</th><th>Glass</th><th class="d-tr">Semi-Dia</th>
+              <th class="d-tr">Conic k</th><th class="d-tc">Asphere</th>
+              <th class="d-tr">Global z</th><th class="d-tr">2w (mm)</th><th aria-label="移除"></th>
+            </tr></thead>
+            <tbody id="surfBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div id="dTune">
+      <div class="d-line">
+        <strong id="dPicked"></strong>
+        <span id="dPosition"></span>
+      </div>
+      <div class="d-line d-adjust">
+        <label>步长 <select id="dStep" aria-label="步长 (mm)">
+          <option value="0.001">0.001 mm</option><option value="0.01" selected>0.01 mm</option>
+          <option value="0.1">0.1 mm</option><option value="1">1 mm</option>
+        </select></label>
+        <button id="dMinus" type="button" aria-label="后间距减一步">−</button>
+        <input id="dSlider" type="range" min="-20" max="20" step="1" value="0" aria-label="微调所选后间距" title="拖动或聚焦后滚轮微调，松开后以新值为中心">
+        <button id="dPlus" type="button" aria-label="后间距加一步">＋</button>
+        <button id="dScan" type="button">扫描间距</button>
+      </div>
+      <span class="d-hint" id="dTuneInfo" hidden></span>
+    </div>
+  </div>
+  <div class="d-main" aria-label="追迹与分析">
+    <div class="d-card" id="dLayout">
+      <div class="d-card-head">
+        <h3>二维布局　2D Layout</h3>
+        <div class="row" style="gap:8px">
+          <label class="d-inline" style="font-size:12px" title="在二维布局中标记高风险双反射鬼像焦点"><input type="checkbox" id="dShowGhosts">鬼像焦点</label>
+          <select id="dRayMode" aria-label="光线着色方式">
+            <option value="field">按视场着色</option>
+            <option value="wave">按波长着色</option>
+            <option value="mono">单色线型</option>
+          </select>
+        </div>
+      </div>
+      <div id="dRayLegend" aria-label="光线图例"></div>
+      <div class="d-svg" id="dLayoutSvg"></div>
+      <div id="dPickHint">点选元件或名称定位镜头表</div>
+    </div>
+    <div id="dResults">
+      <div class="d-view-tabs">
+        <div role="group" aria-label="分析窗口">
+          <button data-view="summary" aria-pressed="true">性能</button>
+          <button data-view="spot">点列图</button><button data-view="beam">束宽</button>
+          <button data-view="zernike">波前</button><button data-view="curves">像质曲线</button><button data-view="tol">公差</button>
+          <button data-view="scan" hidden>扫描</button><button data-view="report" hidden>位点</button>
+        </div>
+        <button id="dEnlarge" title="放大分析窗口" aria-pressed="false">放大</button>
+      </div>
+      <div id="dView">
+        <div data-pane="summary">
+          <div id="dCompareInfo" hidden></div>
+          <div class="d-kpis" id="dKpis"></div>
+          <div id="dWarnings" hidden></div>
+    <div class="d-line d-check">
+      <span class="d-hint">快速估算 · 每视场 61 条光线 · ABCD 束腰与衍射下限</span>
+      <button id="dCheckPsf" type="button">标量衍射复核</button>
+    </div>
+    <div id="dBridgeBar" class="d-line d-check" hidden>
+      <span id="dBridgeStatus" class="d-hint" role="status"></span>
+      <div class="row">
+        <select id="dBridgeGrid" aria-label="本机矢量阵列尺寸">
+          <option value="3">3×3 矢量阵列</option>
+          <option value="5">5×5 矢量阵列</option>
+        </select>
+        <button id="dBridgeArray" type="button" class="main">实时 Optiland 矢量计算</button>
+        <button id="dBridgeOpt" type="button" aria-haspopup="dialog">本机 TRF 预览</button>
+      </div>
+    </div>
+    <div id="dPsfResult" class="d-note" role="status" hidden></div>
+        </div>
+        <div data-pane="spot" hidden>
+          <h3>多视场点列图 · Spot Diagram</h3><div class="d-svg" id="dSpotSvg"></div>
+          <div class="d-tbl-wrap"><table class="d-tbl d-tr" aria-label="各视场成像指标">
+            <thead><tr><th>视场</th><th>RMS (μm)</th><th>Airy (μm)</th><th>OPD RMS (λ)</th><th>Strehl</th></tr></thead>
+            <tbody id="dSpotNumbers"></tbody>
+          </table></div>
+        </div>
+        <div data-pane="beam" hidden><h3>高斯束宽及通光口径安全上限</h3><div class="d-svg" id="dBeamSvg"></div></div>
+        <div data-pane="zernike" hidden>
+          <div class="iq-tools">
+            <select id="dWFView" aria-label="波前与 PSF 视图">
+              <option value="suite">三联总览 (2D 波前 + PSF + Zernike)</option>
+              <option value="opd">2D 波前图 (OPD Map)</option>
+              <option value="psf">2D 衍射 PSF</option>
+              <option value="zernike">Zernike 像差柱状图</option>
+            </select>
+            <label>视场 <select id="dWFField" aria-label="波前分析视场"></select></label>
+            <label>波长 <select id="dWFWave" aria-label="波前分析波长"></select></label>
+            <label>基底 <select id="dWFBasis" aria-label="Zernike 基底"><option value="noll">Noll Z4–Z15</option><option value="fringe">Fringe Z4–Z16</option></select></label>
+            <label title="2D PSF 启用 4 个数量级对数显示"><input id="dWFLog" type="checkbox">PSF 对数</label>
+            <label id="dWFDiff" hidden title="当前 2D 波前与 Zernike 减去基准"><input id="dWFDelta" type="checkbox">仅差值 Δ</label>
+            <button type="button" id="dWFCSV" title="导出 Zernike 系数与 2D 波前矩阵 CSV" disabled>CSV</button>
+            <button type="button" id="dWFSVG" title="导出波前/PSF 矢量图 SVG" disabled>SVG</button>
+          </div>
+          <div id="dWFWarn" class="d-warn" role="status"></div>
+          <div class="d-svg" id="dZernikeSvg"></div>
+          <div id="dWFNote" class="d-muted"></div>
+        </div>
+        <div id="dIQPane" data-pane="curves" hidden>
+          <div class="iq-tools">
+            <select id="dIQMode" aria-label="像质分析类型">
+              <option value="mtf">衍射 MTF</option><option value="geo">几何 MTF</option>
+              <option value="fan">光线扇 / OPD</option><option value="field">场曲与畸变</option>
+            </select>
+            <label>视场 <select id="dIQField"></select></label>
+            <label>波长 <select id="dIQWave"></select></label>
+            <label id="dIQLimit">上限 <input id="dIQBand" type="number" min="0" step="any" placeholder="自动"> lp/mm</label>
+            <label id="dIQFind" hidden title="输入目标频率，读取最近的实际采样点">定位 <input id="dIQSeek" type="number" min="0" step="any" placeholder="lp/mm" aria-label="曲线定位频率 (lp/mm)"></label>
+            <label id="dIQDiff" hidden title="当前曲线减去基准曲线"><input id="dIQDelta" type="checkbox">仅差值 Δ</label>
+            <button id="dIQGrid" aria-haspopup="dialog" title="在当前频率下比较全部视场与波长" hidden>全场对比</button>
+            <button id="dIQCSV" title="导出当前采样数据" disabled>CSV</button>
+            <button id="dIQSVG" title="导出独立矢量图" disabled>SVG</button>
+          </div>
+          <div id="dIQWarn" class="d-warn" role="status"></div>
+          <div id="dIQRead" hidden>
+            <input id="dIQSample" type="range" min="0" step="1" aria-label="曲线读数位置">
+            <output id="dIQValue" for="dIQSample"></output>
+          </div>
+          <div id="dIQChart"></div>
+          <div id="dIQNote" class="d-muted"></div>
+        </div>
+        <div data-pane="tol" hidden>
+    <div class="d-card" id="dTolCard">
+      <div class="d-card-head">
+        <h3>公差分析工作台 · TDE / 灵敏度 / 蒙特卡洛良率</h3>
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <select id="dTolGrade" style="padding:4px 8px;font-size:12px" aria-label="公差等级模板">
+            <option value="commercial">商业级 (±0.5mm / ±0.2° / λ/2)</option>
+            <option value="standard" selected>标准实验级 (±0.25mm / ±0.1° / λ/4)</option>
+            <option value="precision">高精度级 (±0.1mm / ±0.04° / λ/10)</option>
+          </select>
+          <select id="dTolTrials" style="padding:4px 8px;font-size:12px" aria-label="蒙特卡洛抽样次数">
+            <option value="40" selected>40 次 MC</option>
+            <option value="100">100 次 MC</option>
+            <option value="200">200 次 MC</option>
+          </select>
+          <label class="d-inline" style="font-size:12px"><input type="checkbox" id="dTolComp" checked>调焦补偿</label>
+          <button type="button" class="main" id="dRunTol" style="padding:4px 12px;font-size:12px">运行灵敏度 + 蒙特卡洛</button>
+          <button type="button" id="dTolCSV" style="padding:4px 8px;font-size:12px" disabled>CSV</button>
+          <button type="button" id="dTolSVG" style="padding:4px 8px;font-size:12px" disabled>SVG</button>
+        </div>
+      </div>
+      <details id="dTdeDetails" style="margin:6px 0 8px">
+        <summary style="font-size:12.5px">编辑公差表 (Tolerance Data Editor · TDE)</summary>
+        <div class="d-tbl-wrap" style="max-height:175px;margin-top:6px">
+          <table class="d-tbl" aria-label="公差数据编辑器 TDE">
+            <thead><tr><th>启用</th><th>操作数</th><th>元件与项目</th><th>±公差值</th><th>单位</th></tr></thead>
+            <tbody id="dTdeBody"></tbody>
+          </table>
+        </div>
+      </details>
+      <div id="dMcSummary" style="font-size:12.5px;color:#234657;margin-bottom:8px">点击「运行灵敏度 + 蒙特卡洛」一键生成 Worst Offenders 排行、蒙特卡洛良率直方图与反灵敏度公差预算。</div>
+      <div class="d-svg" id="dSensSvg"></div>
+      <div class="d-svg" id="dMcHistSvg" style="margin-top:8px"></div>
+      <div id="dInvWrap" hidden style="margin-top:10px">
+        <div class="d-tbl-wrap">
+          <table class="d-tbl">
+            <thead><tr>
+              <th>公差项 (TDE)</th><th>当前设定 (±)</th><th>反灵敏度允许上限 (ΔOPD≤0.025λ)</th><th>状态建议</th>
+            </tr></thead>
+            <tbody id="dInvBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+        </div>
+        <div data-pane="scan" hidden>
+    <div class="d-card" id="dScanPanel" hidden>
+      <div class="d-card-head">
+        <h3 id="dScanTitle">间距扫描</h3>
+        <select id="dMetric" aria-label="扫描指标">
+          <option value="strehl">首视场 Strehl</option><option value="waist">有效半径 (μm)</option>
+          <option value="depth">⁸⁷Rb 阱深 (mK)</option><option value="defocus">离焦 (μm)</option>
+          <option value="rms">点列 RMS (μm)</option>
+        </select>
+        <button id="dCloseScan" type="button" class="link">关闭扫描</button>
+      </div>
+      <div class="d-svg" id="dCurve"></div>
+      <div class="d-line">
+        <input type="range" id="dSample" aria-label="选择扫描点" min="0" step="1">
+        <button type="button" id="dApplySample">应用选中间距</button>
+      </div>
+      <p id="dSampleInfo" aria-live="polite"></p>
+      <span class="d-hint">点击曲线选点，或用方向键逐点查看。空缺表示该点无法估算。</span>
+    </div>
+        </div>
+        <div data-pane="report" hidden>
+    <div class="d-card" id="dReport" hidden>
+      <div class="d-card-head">
+        <h3>Optiland 计算快照</h3>
+        <select id="dMapMetric" aria-label="位点显示量"><option value="strehl">Strehl</option><option value="u_mk">阱深 (mK)</option><option value="peak_i_mw_um2" hidden>峰值光强 (mW/μm²)</option></select>
+      </div>
+      <div class="d-reportBody">
+        <div>
+          <div id="dSiteMap" aria-label="报告位点"></div>
+          <div id="dSiteRange" class="d-muted"></div>
+        </div>
+        <div>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <button id="dReportFocus" type="button" class="main" hidden>比较三色焦面</button>
+            <button id="dExportCalib" type="button" hidden title="导出 SLM/AOD 预畸变坐标补偿与逐位点功率均衡权重 CSV">导出 SLM/AOD 标定表</button>
+          </div>
+          <div id="dReportSummary"></div>
+          <div id="dReportModel"></div>
+          <p id="dSiteReadout" aria-live="polite"></p>
+          <span class="d-muted">修改处方会关闭快照。「性能」页使用浏览器快速估算。</span>
+        </div>
+      </div>
+    </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="dStatus"><strong>顺序模式</strong><span id="dVars"></span><span id="dSummary"></span></div>
+<dialog id="dIQMatrix" aria-labelledby="dIQGridTitle">
+  <div class="d-caption"><h2 id="dIQGridTitle">MTF · 全场对比</h2><span id="dIQGridBand"></span></div>
+  <div class="iq-grid-tools">
+    <label>空间频率 <input id="dIQFrequency" type="range" min="0" step="1"></label>
+    <label>定位 <input id="dIQTarget" type="number" min="0" step="any" placeholder="lp/mm" aria-label="全场定位频率 (lp/mm)"></label>
+    最近采样 <output id="dIQFreqLabel" for="dIQFrequency dIQTarget"></output>
+    <span id="dIQGridHint" class="d-muted">点「查看」沿用此频段</span>
+  </div>
+  <div id="dIQTableScroll">
+    <table class="d-tbl" aria-label="各视场波长的 MTF 对比">
+      <thead><tr><th>视场</th><th>λ (nm)</th><th id="dIQColBaseT">基准 T</th><th id="dIQColCurT">当前 T</th><th>Δ T</th>
+        <th id="dIQColBaseS">基准 S</th><th id="dIQColCurS">当前 S</th><th>Δ S</th><th>曲线</th></tr></thead>
+      <tbody id="dIQRows"></tbody>
+    </table>
+    <section id="dIQGridPreview" hidden>
+      <div class="iq-preview-head">
+        <strong id="dIQGridPreviewTitle"></strong>
+        <label><input id="dIQGridPreviewDelta" type="checkbox"> 仅差值 Δ</label>
+        <button type="button" id="dIQGridPreviewSVG">导出曲线 SVG</button>
+        <button type="button" id="dIQGridPreviewClose">收起曲线</button>
+      </div>
+      <div id="dIQGridPreviewChart"></div>
+      <div id="dIQGridPreviewRead" class="d-muted"></div>
+    </section>
+  </div>
+  <div class="d-footer">
+    <span id="dIQGridStatus" role="status"></span>
+    <button id="dIQTableCSV" disabled>导出对比 CSV</button><button id="dIQClose" class="main">关闭</button>
+  </div>
+</dialog>
+<dialog id="mDialog" aria-labelledby="mTitle">
+  <div class="d-caption"><h2 id="mTitle">评价函数编辑器 · Merit Function Editor</h2><span>预览不会修改处方</span></div>
+  <div class="m-body">
+    <div class="m-tools">
+      <label>计算模式 <select id="mMode"><option value="vector">三色矢量 · 5×5 阵列</option><option value="quick">快速估算 · 多自由度</option></select></label>
+      <label id="mPresetWrap">模板 <select id="mPreset" aria-label="评价函数模板"><option value="">切换模板…</option><option value="default">默认 (Strehl/RMS/离焦)</option><option value="achromat">多色消色差 + 保焦距</option><option value="geometry">波前 + 几何安全边界</option></select></label>
+      <label id="mSolverWrap">求解器 <select id="mSolver" aria-label="优化算法"><option value="dls">DLS 阻尼最小二乘</option><option value="pattern">Hooke-Jeeves 模式搜索</option></select></label>
+      <button id="mAdd">＋ 添加评价项</button><button id="mReset">恢复默认</button>
+      <span id="mModel"></span>
+    </div>
+    <div class="m-scores"><div>当前评价值 <b id="mBefore">—</b></div><div>候选评价值 <b id="mAfter">—</b></div><span id="mInfo">评价值越小越好</span></div>
+    <div class="m-grid">
+      <table aria-label="评价项"><thead><tr><th>#</th><th>评价项</th><th>视场</th><th>条件</th><th>目标</th><th>权重</th><th title="候选必须满足此上限或下限">必须</th><th class="m-before">当前值</th><th class="m-after">候选值</th><th id="mShare">贡献 %</th><th></th></tr></thead>
+      <tbody id="mRows"></tbody></table>
+    </div>
+    <div class="m-help">“＝”按偏差评分，≥ 和 ≤ 只计超限部分。权重 0 可用于观察。勾选“必须”后，超限的方案无法应用。</div>
+    <div class="m-subtitle"><b>变量与边界</b><span id="mVariableInfo"></span></div>
+    <div class="m-grid"><table aria-label="可变后间距"><thead><tr><th>优化 V</th><th>后间距</th><th class="m-before">当前 (mm)</th><th>下限 (mm)</th><th>上限 (mm)</th><th class="m-after">候选 (mm)</th><th>Δ (μm)</th></tr></thead>
+    <tbody id="mGaps"></tbody></table></div>
+    <div id="mSurfVarsWrap" hidden>
+      <div class="m-subtitle"><b>面形变量与边界 (R / Conic k / A4 / A6)</b><span id="mSurfVarInfo"></span></div>
+      <div class="m-grid"><table aria-label="面形优化变量"><thead><tr><th>优化 V</th><th>表面与参数</th><th class="m-before">当前值</th><th>下限</th><th>上限</th><th class="m-after">候选值</th><th>等效 R / Δ</th></tr></thead>
+      <tbody id="mSurfVars"></tbody></table></div>
+    </div>
+    <div id="mNote" role="status" hidden></div>
+  </div>
+  <div class="d-footer">
+    <span id="mStatus" aria-live="polite"></span>
+    <button id="mCancel">取消</button>
+    <button id="mMtf" type="button" disabled title="在应用前按全视场和全波长对比候选与当前 MTF，不覆盖手工基准">全场 MTF 对比</button>
+    <button id="mSave" title="保存目标、变量和边界到当前设计，不移动元件">仅保存设置</button>
+    <button id="mRun" class="main">运行预览</button>
+    <button id="mApply" disabled>应用方案</button>
+  </div>
+</dialog>
+</section>
+<dialog id="dProposal" aria-labelledby="dPropTitle">
+  <div class="d-caption"><h2 id="dPropTitle">优化预览</h2><span>预览中，未修改处方</span></div>
+  <div id="dPropBody">
+    <section id="dFocusPanel" hidden>
+      <div class="d-focusTools">
+        <label>评价目标 <select id="dFocusGoal"></select></label>
+        <label id="dFocusSpacing">步长 (μm) <select id="dFocusStep">
+          <option>0.01</option><option selected>0.1</option><option>1</option><option>10</option><option>100</option>
+        </select></label>
+        <button type="button" id="dFocusBest">选取最优点</button>
+        <button type="button" id="dFocusExport">导出 CSV</button>
+      </div>
+      <div id="dFocusSource"></div>
+      <div class="d-focusSplit">
+        <div id="dFocusChart"></div>
+        <div><label for="dFocusPoint">相对当前 Δz (μm)　·　目标值</label>
+          <select size="8" id="dFocusPoint"></select></div>
+      </div>
+    </section>
+    <div id="dPropPlots"></div>
+    <div id="dPropGoal"></div>
+    <div id="dPropChanges"></div>
+    <div id="dPropMetrics"></div>
+    <div id="dPropNotes"></div>
+  </div>
+  <div class="d-footer">
+    <span id="dPropStatus"></span>
+    <button type="button" id="dDiscard" autofocus>取消</button>
+    <button type="button" id="dPropMtf" disabled title="在应用前按全视场和全波长对比候选与当前 MTF，不覆盖手工基准">全场 MTF 对比</button>
+    <button type="button" id="dApply" class="main">应用优化</button>
+  </div>
+</dialog>
+<dialog id="moduleDialog" aria-labelledby="moduleHeading">
+  <div class="mix-head">
+    <div><h2 id="moduleHeading">组合冷原子光路</h2><div class="mix-muted">勾选实验模块，预览自动合束与折转布局。</div></div>
+    <button type="button" id="mixClose" class="link" aria-label="关闭组合窗口">关闭</button>
+  </div>
+  <div class="mix-body">
+    <div class="mix-controls">
+      <div class="details"><strong>实验模块</strong><button id="mixAll" class="link" type="button">全选</button></div>
+      <label class="mix-choice"><input type="checkbox" id="mix-trap"><i style="background:#ce4154"></i><span>静态光镊<small>SLM 与 4f 中继</small></span></label>
+      <label class="mix-choice"><input type="checkbox" id="mix-move"><i style="background:#e88918"></i><span>原子重排<small>正交 AOD 与移动光镊</small></span></label>
+      <label class="mix-choice"><input type="checkbox" id="mix-raman"><i style="background:linear-gradient(#7c4bd5 50%,#137fb7 50%)"></i><span>拉曼寻址<small>795 nm · 局域与全局</small></span></label>
+      <label class="mix-choice"><input type="checkbox" id="mix-rydberg"><i style="background:linear-gradient(#355bde 50%,#ca4b9e 50%)"></i><span>里德堡激发<small>420 / 1013 nm · 对向入射</small></span></label>
+      <label class="mix-choice"><input type="checkbox" id="mix-read"><i style="background:#008d80"></i><span>荧光成像<small>780 nm · 物镜收集至 sCMOS</small></span></label>
+      <div class="controls"><label for="mixWave">光镊波长</label><select id="mixWave">
+        <option value="852">852 nm</option><option value="813">813 nm</option><option value="830">830 nm</option><option value="1064">1064 nm</option>
+      </select></div>
+      <div class="controls"><label for="mixLayout">布置偏好</label><select id="mixLayout">
+        <option value="auto">自动选择</option><option value="folded">折叠优先</option><option value="linear">直线优先</option>
+      </select></div>
+      <div class="controls"><label for="mixWidth">成图宽度</label><select id="mixWidth">
+        <option value="89">89 mm</option><option value="120">120 mm</option><option value="180">180 mm</option>
+        <option value="183">183 mm</option><option value="86">86 mm</option><option value="178">178 mm</option>
+        <option value="84">84 mm</option><option value="173">173 mm</option>
+      </select></div>
+      <div class="row"><label><input type="checkbox" id="mixMaps">位点图</label><label><input type="checkbox" id="mixTilt">斜视图</label></div>
+      <label id="mixKeepLabel" hidden><input type="checkbox" id="mixKeep">沿用同名位点图</label>
+      <label id="mixBindLabel" class="mix-bind"><input type="checkbox" id="mixBindDesign"><span>绑定当前光路设计参数<small id="mixBindMeta">自动注入物镜 NA/f、原子腰斑与 4f 焦距</small></span></label>
+    </div>
+    <div class="mix-result">
+      <div class="mix-stats" id="mixStats" aria-live="polite"></div>
+      <div id="mixPreview"></div>
+      <div class="mix-muted" id="mixInfo" role="status"></div>
+    </div>
+  </div>
+  <div class="mix-footer">
+    <div class="mix-muted">光路为原理示意。新位点图使用示例数据，生成后可改。</div>
+    <div class="row"><button id="mixCancel" type="button">取消</button><button type="button" class="main" id="mixApply">应用到画布</button></div>
+  </div>
+</dialog>
+<!-- ARRAY_EXAMPLE -->
+<script src="atoms.js"></script>
+<script src="optics.js"></script>
+<script src="modules.js"></script>
+<script src="figure_composer.js"></script>
+<script src="app.js"></script>
+<script src="catalog.js"></script>
+<script src="glass.js"></script>
+<script src="zmx.js"></script>
+<script src="trap.js"></script>
+<script src="tolerance.js"></script>
+<script src="design.js"></script>
+<script src="analysis.js"></script>
+<script src="analysis_ui.js"></script>
+<script src="merit.js"></script>
+<script src="merit_ui.js"></script>
+<script src="design_ui.js"></script>
+<script src="i18n.js"></script>
+</body>
+</html>

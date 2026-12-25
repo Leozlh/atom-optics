@@ -1,0 +1,9 @@
+# Annotation, validation and texture generation run under system Python.
+numpy>=1.24
+Pillow>=9.1
+PyMuPDF>=1.24.3
+fonttools>=4
+
+# Optical analysis and its PDF/PNG reports.
+scipy>=1.10
+matplotlib>=3.7

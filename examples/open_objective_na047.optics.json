@@ -1,0 +1,18 @@
+{
+  "name": "开源高 NA 原子物镜示例 (NA=0.46, f=27.1 mm + 4 mm 石英窗)",
+  "role": "trap",
+  "wave": 813.0,
+  "wave2": 780.0,
+  "w0": 10.0,
+  "z0": 0.0,
+  "m2": 1.0,
+  "powerMw": 1.5,
+  "fieldsDeg": [0.0, 0.2, 0.35],
+  "note": "开源 MIT 4 片全玻璃物镜示例 (N-BAF10/N-SF11/CAF2, EPD=25 mm, WD=10 mm + 4 mm 石英窗)，面向 780/795/813 nm 中性原子光镊阵列演示。",
+  "components": [
+    {"id": "Pupil", "kind": "STOP", "label": "物镜入瞳 (Ø25.0 mm)", "ca": 14.0, "d": 2.0, "varD": false},
+    {"id": "OL", "kind": "REAL_OBJECTIVE", "part": "OBJ-OPEN-NA047-F26", "label": "开源高NA物镜", "d": 10.0, "varD": false},
+    {"id": "WIN", "kind": "WINDOW", "part": "WIN-FS-4mm", "label": "4mm 石英真空窗", "t": 4.0, "g": "F_SILICA", "ca": 16.0, "d": 6.28399, "varD": true},
+    {"id": "Atoms", "kind": "IMAGE", "label": "⁸⁷Rb 原子阵列面", "ca": 4.0, "d": 0.0}
+  ]
+}

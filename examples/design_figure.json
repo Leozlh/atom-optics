@@ -1,0 +1,22 @@
+{
+  "title": "Neutral-atom optical paths",
+  "output": "冷原子光学设计四联图",
+  "journal": "nature-2col",
+  "dpi": 600,
+  "margin_mm": 1.0,
+  "gutter_mm": 3.0,
+  "row_gap_mm": 4.0,
+  "header_mm": 4.8,
+  "min_label_pt": 6.2,
+  "strict": true,
+  "rows": [
+    {"panels": [
+      {"tag": "a", "title": "Static tweezer relay", "design_preset": "光镊 4f 中继 + 高 NA 物镜 + 真空窗"},
+      {"tag": "b", "title": "Beam steering for rearrangement", "design_preset": "2D AOD 重排 4f 远心扫描"}
+    ]},
+    {"divider": true, "panels": [
+      {"tag": "c", "title": "Fluorescence detection", "design_preset": "780 nm 荧光读出筒镜成像"},
+      {"tag": "d", "title": "Chromatic focus shift (schematic)", "design_preset": "里德堡 480/1013 nm 双色聚焦对比"}
+    ]}
+  ]
+}

@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies (core + Optiland + dev)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt optiland pytest ruff
+
+      - name: Run JS test suite
+        run: OPTICS_FULL_MATRIX=1 make test-js
+
+      - name: Run Python & Optiland benchmark test suite
+        env:
+          MPLBACKEND: Agg
+        run: pytest tests
+
+      - name: Lint core Python modules
+        run: make lint
+
+      - name: Build and check the offline release
+        env:
+          MPLBACKEND: Agg
+        run: |
+          make release
+          python -m zipfile -t build/冷原子绘图包.zip
+          git diff --exit-code -- editor/catalog.js

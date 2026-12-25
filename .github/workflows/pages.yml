@@ -1,0 +1,58 @@
+name: Deploy Live Demo to GitHub Pages
+
+on:
+  push:
+    branches: ["main", "public"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt optiland
+
+      - name: Build single-file workbench with embedded 5x5 vectorial array demo
+        env:
+          MPLBACKEND: Agg
+        run: |
+          make release
+          mkdir -p _site
+          cp build/光路绘图.html _site/index.html
+          cp build/冷原子阵列性能六联图.png _site/array-report.png
+          touch _site/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
