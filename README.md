@@ -16,7 +16,7 @@
 
 > **Zero-Install Offline Workbench:** Try the **[Live Demo in your browser](https://leozlh.github.io/atom-optics/?lang=en&mode=design)** (no install), or open [`editor/index.html`](editor/index.html) directly offline on macOS / Linux / Windows.
 
-<img src="docs/assets/workbench-hero.png" alt="AtomOptics Optical Design Workbench" width="960" />
+<img src="https://leozlh.github.io/atom-optics/assets/workbench-hero.png" alt="AtomOptics Optical Design Workbench" width="960" />
 
 </div>
 
@@ -50,7 +50,7 @@ Optical engineers and AMO / neutral-atom physicists typically juggle **three dis
 AtomOptics ships with an **original, MIT-licensed 4-element open-source high-NA objective** ([`examples/open_objective_na047.optics.json`](examples/open_objective_na047.optics.json), `N-BAF10 / N-SF11 / CAF2`, `f = 27.1 mm`, `NA = 0.46`, `WD = 10 mm` + 4 mm fused-silica vacuum window) achieving **25/25 diffraction-limited tweezers** (`Strehl ≥ 0.91`, mean `0.97`, trap depth `1.26 mK`) across a `300 × 300 µm` array at `813 / 780 / 795 nm`.
 
 <p align="center">
-  <img src="docs/assets/array-6panel.png" alt="5x5 Neutral-Atom Optical Tweezer Array 6-Panel Performance Report" width="900" />
+  <img src="https://leozlh.github.io/atom-optics/assets/array-6panel.png" alt="5x5 Neutral-Atom Optical Tweezer Array 6-Panel Performance Report" width="900" />
 </p>
 
 ### 2. Publication-Ready Cold-Atom Optical Schematics
@@ -58,7 +58,7 @@ AtomOptics ships with an **original, MIT-licensed 4-element open-source high-NA 
 Generate crisp, true-text vector schematics (SVG / PDF / 600 DPI PNG) at exact journal column widths (`84–183 mm`) directly from optical prescriptions or modular cold-atom recipes (static optical tweezers, AOD rearrangement, Raman addressing, Rydberg two-photon excitation, fluorescence imaging), complete with experimental occupancy matrix import (CSV/JSON + Otsu binarization + rearrangement fidelity stats).
 
 <p align="center">
-  <img src="docs/assets/schematic-gallery.png" alt="Publication-Grade Cold-Atom Optical Schematics" width="900" />
+  <img src="https://leozlh.github.io/atom-optics/assets/schematic-gallery.png" alt="Publication-Grade Cold-Atom Optical Schematics" width="900" />
 </p>
 
 ---

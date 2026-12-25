@@ -2,6 +2,10 @@
 
 > [🚀 在线体验 Live Demo](https://leozlh.github.io/atom-optics/?lang=zh&mode=design) · [English README](README.md) · [数值验证说明](docs/VERIFICATION.md) · [贡献指南](CONTRIBUTING.md)
 
+<p align="center">
+  <img src="https://leozlh.github.io/atom-optics/assets/workbench-hero.png" alt="AtomOptics 光学设计工作台" width="900" />
+</p>
+
 面向中性原子量子计算与冷原子/AMO 物理实验的**零依赖浏览器光学设计工作台**（支持可选本机 Python/Optiland 矢量衍射桥接）与**论文级矢量光路绘图工具链**。
 
 - **零安装直接开箱**：直接用浏览器打开 [editor/index.html](editor/index.html)，或运行 `make bundle` 生成单文件 `build/光路绘图.html`（内置 `EN / 中文` 一键切换）。
