@@ -29,7 +29,7 @@ jobs:
       - name: Run Python & Optiland benchmark test suite
         env:
           MPLBACKEND: Agg
-        run: pytest tests
+        run: python -m pytest tests
 
       - name: Lint core Python modules
         run: make lint
