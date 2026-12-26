@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cold-atom-optics"
-version = "2.1.0"
+version = "2.1.1"
 description = "Mac-native optical design workbench (Optiland-backed Zemax alternative) and publication schematic toolchain for neutral-atom quantum computing"
 readme = "README.md"
 requires-python = ">=3.10"
