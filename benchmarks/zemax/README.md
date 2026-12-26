@@ -1,29 +1,32 @@
-# Zemax / Optiland / Built-in 三方光学对标基准
+# 顺序光学对照基准
 
-本目录存放 **100% 纯真实物理面**（不含理想 `OBJECTIVE` / `PARAXIAL` 捷径）的 4 套中性原子典型光路基准，用于在 Mac 上用 Optiland 内核持续验证与 Windows Zemax OpticStudio 的数值一致性。
+`make benchmark` 导出四套顺序光学处方，并用内置追迹器与 Optiland 做本地对照。每套处方有三个视场，每个视场包含 3,209 个等权瞳点。通过条件和功率模型见[数值验证说明](../../docs/VERIFICATION.md)。
 
-[NA 0.55 物镜的 Windows v2 逐点对照](NA055_VALIDATION.md)单独记录，未写入四案例 ZPL 基准。
+| 算例 | 处方 | 主波长 / 次波长 |
+| --- | --- | --- |
+| `01_ac254_100_doublet` | AC254-100-B 双胶合透镜 | 813 / 780 nm |
+| `02_fluor_tube_lens_300` | 荧光成像筒镜和等效平板 | 780 / 813 nm |
+| `03_rydberg_dual_color` | 里德堡双色聚焦和 4 mm 石英窗 | 480 / 1013 nm |
+| `04_open_na047_atom_obj` | 四片开源物镜，NA 0.46，焦距约 27.1 mm，含 4 mm 石英窗 | 813 / 780 nm |
 
-## 内置算例
+第四套沿用原文件标识。基准使用均匀入瞳。工作台的 5×5 示例使用高斯入瞳，另在焦面扫描中评估 795 nm。
 
-| 编号 | 算例 | 物理内容 |
-| :--- | :--- | :--- |
-| `01_ac254_100_doublet` | Thorlabs AC254-100-B | 813 / 780 nm 单片消色差双胶合（`N-LAK22` + `N-SF6HT`） |
-| `02_fluor_tube_lens_300` | 780 nm 荧光读出筒镜 | DMLP805 等效平板 + AC508-300-B 筒镜 |
-| `03_rydberg_dual_color` | 里德堡 480 / 1013 nm 双色聚焦 | LA1509 + LA1708 + AC254-150 + 4 mm 石英真空窗 |
-| `04_open_na047_atom_obj` | 开源全玻璃 NA=0.47 原子物镜 | MIT 开源 4 片玻璃 (`N-BAF10/N-SF11/CAF2`，含 2 面偶次非球面) + 4 mm 石英真空窗，780/795/813 nm 消色差 |
+## 本地运行和外部参考
 
-## 快速操作
+```sh
+make benchmark
+.venv/bin/python benchmarks/zemax/run_benchmark.py --json
+.venv/bin/python benchmarks/zemax/run_benchmark.py --export-template build/zemax-input.json
+.venv/bin/python benchmarks/zemax/run_benchmark.py --ref build/zemax-results.json --require-zemax
+```
 
-1. **在 Mac 上导出 `.zmx` 并跑 Optiland vs Built-in 对标**：
-   ```sh
-   make benchmark
-   # 或指定 Zemax AGF 玻璃目录获得精确商业玻璃比对：
-   .venv/bin/python benchmarks/zemax/run_benchmark.py --export-zmx --agf-dir /path/to/Zemax/Glasscat
-   ```
-2. **用 Windows Zemax OpticStudio 生成权威参考值**：
-   - 将 `benchmarks/zemax/zmx/` 和 `export_zemax_reference.ZPL` 复制到装有 Zemax 的 Windows 机器；
-   - 在 OpticStudio 中执行 `export_zemax_reference.ZPL`（*Programming → Execute ZPL Macro*），自动生成 `zemax_reference.json`；
-   - 把 `zemax_reference.json` 放回本目录，再次运行 `make benchmark`，检查已有主波长 EFL 和轴上 RMS。单元测试不读取私人参考。
+输入模板仅包含采样约定和处方标识，导出时要求使用新文件名。没有外部数据时，`local_passed` 单独表示本地一致性，`zemax_status` 保持 `unverified`，`all_passed` 为 `false`。已检查指标超限或数据格式无效时命令失败。加上 `--require-zemax` 后，缺少完整外部参考返回 2，完整通过返回 0。
 
-当前 ZPL 无法提供匹配瞳点的波前，完整外部验证会保持 `unverified`。本地结果见 `local_passed`。缺少参考时，运行 `.venv/bin/python benchmarks/zemax/run_benchmark.py --require-zemax` 返回 2。任一已检查指标超限返回 1。
+## 逐点数据格式
+
+1. 将 `zmx/` 下的四个文件和输入模板用于独立的 OpticStudio 计算。核对材料库、入瞳直径、波长顺序、像面和视场，关闭自动重新对焦。记录实际版本。若玻璃库需要匹配，可在本地指定 `--agf-dir`。
+2. 每套保留模板的 `protocol` 和 `sampling`，填写 `opticstudio_version`、主波长 `efl_mm`、次波长减主波长的近轴后焦差 `d_chr_um` 和 `samples`。长度单位分别为 mm、µm。
+3. `samples` 按 `fields_deg` 顺序存放各视场数组。每个数组依次遍历 `y=-1…1`、`x=-1…1`，步长均为 1/32，保留 `x²+y²≤1` 的点。每个点为 `[x_um, y_um, opd_waves]`。坐标为像面截距，光程差为出瞳参考球上该光线相对主光线的光程差，单位为波，保留倾斜。被挡光线写 `null` 并保留所在位置。
+4. 将独立结果写入 `build/zemax-results.json` 或 `benchmarks/zemax/zemax_reference.json`。程序检查所有视场的瞳点数、截光掩码和逐点误差，并分别与两个本地内核比较。四套数据齐全且均通过才会显示完整通过。
+
+[旧 ZPL 宏](export_zemax_reference.ZPL)只能提供汇总量。兼容读取时仅作焦距和轴上 RMS 初筛，不能据此判定逐点波前通过。公开仓库没有附带匹配的 OpticStudio 独立输出。测试中的小型构造数据只检查解析与判定逻辑。

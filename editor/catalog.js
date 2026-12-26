@@ -1,5 +1,27 @@
 // Auto-generated from editor/catalog.json — do not edit directly.
 const OpticsCatalog = {
+  "ATOM_SPECIES": {
+    "Rb87": {
+      "label": "⁸⁷Rb", "massU": 86.9091805,
+      "linesNmHzWeight": [[794.97885, 5750000, 1], [780.24121, 6066600, 2]],
+      "reference": {"waveNm": 1064, "alphaAu": 687, "source": "https://arxiv.org/pdf/2307.13382#page=13"}
+    },
+    "Cs133": {
+      "label": "¹³³Cs", "massU": 132.9054519,
+      "linesNmHzWeight": [[894.59296, 4561200, 1], [852.34728, 5222700, 2]],
+      "reference": {"waveNm": 1064, "alphaAu": 1162, "source": "https://arxiv.org/pdf/2307.13382#page=13"}
+    },
+    "Sr88": {
+      "label": "⁸⁸Sr", "massU": 87.9056125,
+      "linesNmHzWeight": [[460.8620, 30500000, 3], [689.4488, 7400, 3]],
+      "reference": {"waveNm": 813.4, "alphaAu": 286, "source": "https://arxiv.org/pdf/1210.7272#page=6"}
+    },
+    "Yb171": {
+      "label": "¹⁷¹Yb", "massU": 170.9363315,
+      "linesNmHzWeight": [[398.9110, 29100000, 3], [555.8020, 182400, 3]],
+      "reference": {"waveNm": 759.37, "alphaAu": 186, "source": "https://arxiv.org/pdf/0908.2278#page=9"}
+    }
+  },
   "GLASS": {
     "AIR": {
       "name": "AIR",

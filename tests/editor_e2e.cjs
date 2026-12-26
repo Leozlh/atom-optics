@@ -222,6 +222,8 @@ async function main(){
     assert.ok(await page.isChecked("#mix-rydberg"));
     await page.click("#mixCancel");
     const objective=require("../examples/open_objective_na047.optics.json");
+    const nominalGap = objective.components.at(-2).d;
+    const shiftedGap = Number((nominalGap + .003).toFixed(12));
     await page.click("#tabDesign");
     await page.selectOption("#dPreset",objective.name);
     await page.click('[data-group="analysis"]');
@@ -253,7 +255,7 @@ async function main(){
     await page.waitForSelector("#dIQChart svg");
     assert.match(await page.innerText("#dIQValue"),/畸变/);
     const beforeIQ=await page.innerText("#dIQValue");
-    await win.fill("6.399171");
+    await win.fill(String(shiftedGap));
     await win.press("Tab");
     await page.waitForSelector("#dIQChart svg");
     const afterIQ=await page.innerText("#dIQValue");
@@ -266,7 +268,7 @@ async function main(){
     }
     await page.click("#dStoreRef");
     await page.waitForSelector('#dIQChart [data-series="base"]',{state:"attached"});
-    await win.fill("6.399171");
+    await win.fill(String(shiftedGap));
     await win.press("Tab");
     await page.waitForSelector('#dIQChart [data-series="base"]',{state:"attached"});
     assert.match(await page.innerText("#dIQValue"),/Δ T -3\s+S -3/);
@@ -306,7 +308,7 @@ async function main(){
     await page.waitForSelector('#dIQChart [data-series="base"]',{state:"attached"});
     assert.match(await page.innerText("#dIQValue"),/Δ T 0\s+S 0/);
     // P13: Proposal pre-apply all-field MTF comparison preserves manual baseline
-    await win.fill("6.399171");
+    await win.fill(String(shiftedGap));
     await win.press("Tab");
     await page.click('[data-group="optimize"]');
     await page.click("#dOptFocus");
@@ -329,10 +331,10 @@ async function main(){
     assert.match(candCsv.toString(),/current_T,candidate_T,delta_T,current_S,candidate_S,delta_S/);
     await page.click("#dIQClose");
     await page.click("#dDiscard");
-    assert.equal(await win.inputValue(),"6.28699");
-    // Manual baseline stored earlier at 6.28399 must remain intact!
+    assert.equal(await win.inputValue(),String(shiftedGap));
+    // Manual baseline at the nominal spacing must remain intact!
     await page.click("#dRestoreRef");
-    assert.equal(await win.inputValue(),"6.28399");
+    assert.equal(await win.inputValue(),String(nominalGap));
     await page.uncheck("#dCompare");
     await page.waitForSelector('#dIQChart [data-series="ideal"]',{state:"attached"});
     assert.ok(await page.isHidden("#dIQGrid"));
@@ -345,7 +347,9 @@ async function main(){
     await page.click("#dSendToDraw");
     assert.match(await page.inputValue("#source"),/813 trap: Iris@.*OL@.*P@.*Atoms@/);
     const reportPath=path.join(__dirname,"../build/冷原子阵列性能六联图.json");
+    if (process.env.OPTICS_REQUIRE_REPORT) assert.ok(fs.existsSync(reportPath), "Run make release first");
     if(fs.existsSync(reportPath)){
+      const array = JSON.parse(fs.readFileSync(reportPath, "utf8")).array;
       await page.click("#tabDesign");
       if(await page.isVisible("#dLoadArray")){
         await page.click("#dLoadArray");
@@ -361,7 +365,7 @@ async function main(){
         assert.match(await page.innerText("#dIQGridTitle"),/评价函数 · 候选 vs 当前/);
         assert.match(await page.innerText("#dIQGridStatus"),/可比 6\/6 组/);
         await page.click("#dIQClose");
-        assert.equal(await win.inputValue(),"6.28399");
+        assert.equal(await win.inputValue(),String(nominalGap));
         const target=editor.getByLabel("第 2 行目标",{exact:true});
         await target.fill("0.999");
         assert.ok(await page.isDisabled("#mApply"));
@@ -372,13 +376,13 @@ async function main(){
         assert.ok(await page.isDisabled("#mApply"));
         await target.fill("0.85");
         await page.click("#mSave");
-        assert.equal(await win.inputValue(),"6.28399");
+        assert.equal(await win.inputValue(),String(nominalGap));
         await page.click("#dMerit");
         assert.equal(await target.inputValue(),"0.85");
         await page.click("#mCancel");
         await page.click("#dLoadArray");
         await page.click("#dReportFocus");
-        assert.equal(await win.inputValue(),"6.28399");
+        assert.equal(await win.inputValue(),String(nominalGap));
         const csv=await download("dFocusExport","焦面扫描.csv");
         assert.ok(csv.toString().trim().split("\n").length >= 10);
         await page.click("#dDiscard");
@@ -395,7 +399,9 @@ async function main(){
       await page.locator("#dSiteMap button").nth(12).click();
       assert.match(await page.innerText("#dSiteReadout"),/第 3 行第 3 列/);
       assert.match(await page.innerText("#dReportModel"),/零光程差.*1\.434 mW/);
-      assert.equal(await page.locator("#dSiteMap [data-low]").count(),4);
+      assert.match(await page.innerText("#dReportModel"), /镀膜透射.*最小功率/);
+      assert.equal(await page.locator("#dSiteMap [data-low]").count(),
+        array.sites.filter(s => s.converged && s.strehl < .80).length);
       await page.selectOption("#dMapMetric","peak_i_mw_um2");
       assert.match(await page.innerText("#dSiteReadout"),/第 3 行第 3 列.*峰值光强/);
       assert.equal(await page.locator("#dSiteMap [data-low]").count(),0);

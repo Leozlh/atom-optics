@@ -1,6 +1,6 @@
 {
   "model": "Commercial-NA055-F20-BlackBox-Surrogate",
-  "description": "将 Zemax OpticStudio 中商用加密 Black-Box 物镜（含 4 mm 石英真空窗）的 Zernike Fringe Wavefront 系数导出后填入本文件，即可在 Mac Optiland 内核中做高精度等效仿真。",
+  "description": "示意系数。请填写参考波长和归一化半径下的残余波前（单位为波），避免重复计入窗补。该等效相位面不包含真实物镜的视场依赖和色散。",
   "f_mm": 20.0,
   "na": 0.55,
   "norm_radius_mm": 11.0,

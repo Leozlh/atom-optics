@@ -424,7 +424,7 @@ def evaluate_mfe(design: dict[str, Any], operands: list[dict[str, Any]]) -> np.n
         "LACL": res["lacl_um"], "WAIST": res["w_eff_um"], "EFFL": res["efl_mm"],
         "TELE": res["telecentric_deg"], "MNCA": res["min_air_mm"],
         "MNEG": res["min_glass_edge_mm"], "MNCG": res["min_glass_center_mm"],
-        "DEPTH": res["rb87"].get("u_mk") if res["rb87"]["valid"] else None,
+        "DEPTH": res["rb87_effective"].get("u_mk") if res["rb87_effective"]["valid"] else None,
     }
     if "FILL" in ops:
         obj = next((s for s in res["gauss1"]["at_surface"] if s["surfType"] == "OBJECTIVE"

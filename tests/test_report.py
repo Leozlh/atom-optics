@@ -110,7 +110,7 @@ class ObjectiveTests(unittest.TestCase):
     def test_peak_drift_blocks_apparent_convergence(self):
         data = [dict(pupil_samples=n, grid_size=2*n, strehl=.9, peak_i_per_trans_um2=i,
                      waist_x_um=1., waist_y_um=1.) for n, i in [(64, .8), (128, .9), (192, 1.)]]
-        with patch.object(oo, "ol_psf", create=True), patch.object(oo, "_zoom_peak", side_effect=data):
+        with patch.object(oo, "ol_psf", create=True), patch.object(oo, "_zoom_peak", side_effect=data), patch.object(oo, "_aperture_transmission", return_value=1.):
             metric = oo.sample_psf(None, (0., 0.), .813, vectorial=True, rays=64, grid=128)
             self.assertFalse(metric["converged"])
             self.assertAlmostEqual(metric["delta_peak_relative"], .1)
@@ -118,7 +118,7 @@ class ObjectiveTests(unittest.TestCase):
     def test_near_threshold_is_not_forced_to_pass(self):
         data = [dict(pupil_samples=n, grid_size=2*n, strehl=s, peak_i_per_trans_um2=1., waist_x_um=1., waist_y_um=1.)
                 for n, s in [(64, .799), (96, .801), (144, .799)]]
-        with patch.object(oo, "ol_psf", create=True) as mock, patch.object(oo, "_zoom_peak", side_effect=data):
+        with patch.object(oo, "ol_psf", create=True) as mock, patch.object(oo, "_zoom_peak", side_effect=data), patch.object(oo, "_aperture_transmission", return_value=1.):
             metric = oo.sample_psf(None, (0., 0.), .813, vectorial=True, rays=64, grid=128)
             self.assertEqual(mock.VectorialFFTPSF.call_count, 3)
             self.assertFalse(metric["converged"])
@@ -152,12 +152,15 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(arr["strehl_reference"], "zero_opd_vector")
         self.assertAlmostEqual(arr["power_mw_per_trap_pupil"], 1.5*(1-math.exp(-3.125)), places=12)
         self.assertGreaterEqual(summary["strehl_min"], 0.90)
-        self.assertGreaterEqual(summary["trap_depth_min_mk"], 1.15)
+        self.assertAlmostEqual(arr["coating_transmission"], 0.967545936, places=8)
+        self.assertGreaterEqual(summary["trap_depth_min_mk"], 1.15 * arr["coating_transmission"])
         self.assertLessEqual(summary["trap_depth_rms_pct"], 4.0)
         for site in arr["sites"]:
             self.assertGreaterEqual(site["strehl"], site["strehl_modulus"]-1e-12)
             self.assertAlmostEqual(site["peak_i_mw_um2"],
-                                   site["peak_i_per_trans_um2"]*arr["power_mw_per_trap_pupil"])
+                                   site["peak_i_per_trans_um2"]*site["power_transmitted_mw"])
+            self.assertAlmostEqual(site["power_transmitted_mw"], arr["power_mw_per_trap_pupil"]
+                                   * arr["coating_transmission"] * site["aperture_transmission"])
             self.assertAlmostEqual(site["u_mk"]/site["peak_i_mw_um2"],
                                    arr["sites"][0]["u_mk"]/arr["sites"][0]["peak_i_mw_um2"])
         axis = oo.analyze_optiland(d, vectorial=True, psf_rays=64, psf_grid=128)
@@ -521,4 +524,5 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(arr["summary"]["unconverged_sites"], 0)
         self.assertEqual(arr["summary"]["diffraction_limited_pct"], 100.0)
         self.assertGreaterEqual(arr["summary"]["strehl_min"], 0.90)
-        self.assertGreaterEqual(arr["summary"]["trap_depth_min_mk"], 1.15)
+        self.assertAlmostEqual(arr["summary"]["power_transmitted_min_mw"], 1.3875524, places=6)
+        self.assertAlmostEqual(arr["summary"]["trap_depth_min_mk"], 1.14618, delta=0.005)

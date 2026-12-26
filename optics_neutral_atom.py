@@ -174,7 +174,7 @@ def evaluate_tweezer_array(
             sign_y = 1.0 if float(np.asarray(c_test.y).item()) * fy >= 0 else -1.0
             break
 
-    p_trans = p_mw * meta["pupil"]["clip_transmission"]
+    pupil_power = p_mw * meta["pupil"]["clip_transmission"]
     edge_index = max(range(len(site_coords)), key=lambda i: math.hypot(*fields_xy[i]))
     edge_psf = None
     sites_out: list[dict[str, Any]] = []
@@ -204,7 +204,7 @@ def evaluate_tweezer_array(
 
         p_met = oo.sample_psf(lens, (hx, hy), w1_um, vectorial=vectorial, rays=psf_rays, grid=psf_grid,
                               image=edge_image and fi == edge_index)
-        p_met["peak_i_mw_um2"] = p_met["peak_i_per_trans_um2"] * p_trans
+        p_trans = oo.scale_psf_power(p_met, pupil_power, meta["transmission"])
         if edge_image and fi == edge_index and math.hypot(fx_deg, fy_deg) > 0:
             edge_psf = dict(p_met, radius_um=math.hypot(ix_um, iy_um), ix=ix, iy=iy)
         trap = calc_dipole_trap(
@@ -235,6 +235,8 @@ def evaluate_tweezer_array(
             "opd_rms_waves": opd_rms,
             "strehl": p_met["strehl"],
             "strehl_modulus": p_met["strehl_modulus"],
+            "power_transmitted_mw": p_trans,
+            "aperture_transmission": p_met["aperture_transmission"],
             "peak_i_mw_um2": p_met["peak_i_mw_um2"],
             "peak_i_per_trans_um2": p_met["peak_i_per_trans_um2"],
             "converged": p_met["converged"],
@@ -271,12 +273,18 @@ def evaluate_tweezer_array(
     pitch_x_um = (max(xs_ideal) - min(xs_ideal)) / max(1, nx - 1) if nx > 1 else 0.0
     pitch_y_um = (max(ys_ideal) - min(ys_ideal)) / max(1, ny - 1) if ny > 1 else 0.0
 
-    return {
+    result = {
+        "source_design": od.snapshot_design(design),
         "design_name": design.get("name", "TweezerArray"),
         "species": species,
+        "alpha_au": trap["alpha_au"],
+        "alpha_reference": trap["alpha_reference"],
+        "alpha_model": trap["alpha_model"],
+        "scattering_model": trap["scattering_model"],
         "wave_nm": w1_nm,
         "power_mw_per_trap": p_mw,
-        "power_mw_per_trap_pupil": p_trans,
+        "power_mw_per_trap_pupil": pupil_power,
+        "coating_transmission": meta["transmission"]["primary_t"],
         "pupil": meta["pupil"],
         "intensity_model": "parseval",
         "strehl_reference": p_met["strehl_reference"],
@@ -287,6 +295,8 @@ def evaluate_tweezer_array(
         "pitch_um": (float(pitch_x_um), float(pitch_y_um)),
         "span_um": (float(max(xs_ideal) - min(xs_ideal)), float(max(ys_ideal) - min(ys_ideal))),
         "summary": {
+            "power_transmitted_min_mw": min(s["power_transmitted_mw"] for s in sites_out),
+            "power_transmitted_max_mw": max(s["power_transmitted_mw"] for s in sites_out),
             "unconverged_sites": sum(not s["converged"] for s in sites_out),
             "trap_depth_mean_mk": mean_u,
             "trap_depth_min_mk": float(np.min(depths)),
@@ -302,6 +312,20 @@ def evaluate_tweezer_array(
         "sites": sites_out,
         "edge_psf": edge_psf,
         "calibration_table": cal_table,
+    }
+    result["source_settings"] = _array_settings(result, meta["primary_indices"])
+    return result
+
+
+def _array_settings(array, indices):
+    """Freeze the inputs that are not determined by the lens prescription."""
+    keys = ("species", "wave_nm", "power_mw_per_trap", "power_mw_per_trap_pupil", "pupil",
+            "coating_transmission", "psf_mode", "polarization", "strehl_reference", "intensity_model")
+    return {
+        **{key: copy.deepcopy(array[key]) for key in keys},
+        "sites": [[s["ix"], s["iy"], *s["field_deg"], s["strehl"], s["u_mk"]] for s in array["sites"]],
+        "primary_indices": indices,
+        "optiland_version": oo.optiland_version(),
     }
 
 
@@ -449,6 +473,11 @@ def import_zemax_objective_zernike(spec_or_path: dict[str, Any] | str | Path) ->
     if conv not in ("fringe", "noll"):
         raise ValueError("convention 必须为 'fringe' 或 'noll'")
 
+    ref_nm = float(spec.get("ref_wave_nm", 813.0))
+    if not all(math.isfinite(x) and x > 0 for x in (f_mm, ca, ref_nm, na)) or na > 1:
+        raise ValueError("物镜焦距、半径、参考波长及空气中 NA 无效")
+    coeffs = {str(k): float(v) for k, v in spec["zernike_waves"].items()}
+    oo.normalize_zernikes(coeffs, conv)
     return {
         "id": str(spec.get("id", "OL")),
         "kind": "OBJECTIVE",
@@ -459,10 +488,10 @@ def import_zemax_objective_zernike(spec_or_path: dict[str, Any] | str | Path) ->
         # Window thickness for which the commercial objective is designed/compensated
         "compThickness": float(spec.get("window_mm", 4.0)),
         "compGlass": str(spec.get("window_glass", "F_SILICA")),
-        "zernikeCoeffs": {str(k): float(v) for k, v in spec["zernike_waves"].items()},
+        "zernikeCoeffs": coeffs,
         "convention": conv,
         "normRadius": ca,
-        "refWaveNm": float(spec.get("ref_wave_nm", 813.0)),
+        "refWaveNm": ref_nm,
         "d": float(spec.get("wd_mm", max(4.0, f_mm * 0.5))),
         "sourceNote": f"Zemax Black-Box Zernike ({conv}) surrogate",
     }
@@ -479,7 +508,7 @@ def apply_blackbox_objective(
     comp_new = import_zemax_objective_zernike(spec_or_path)
     replaced = False
     for idx, c in enumerate(out.get("components", [])):
-        if c.get("id") == objective_id or c.get("kind") in ("OBJECTIVE", "REAL_OBJECTIVE"):
+        if c.get("id") == objective_id and c.get("kind") in ("OBJECTIVE", "REAL_OBJECTIVE"):
             comp_new["id"] = c.get("id", objective_id)
             if "d" in c:
                 comp_new["d"] = c["d"]
@@ -659,6 +688,11 @@ def _focus_plane(
     gap = trial["components"][-2]
     gap["d"] = round(float(gap.get("d", 0.0)) + dz / 1000.0, 12)
     trial.pop("wavelengths", None)
+    # An implicit Zernike reference is the original primary, even on a colour scan.
+    for component in trial["components"]:
+        if component.get("zernikeCoeffs") or component.get("kind") == "ZERNIKE_PHASE":
+            if "refWaveUm" not in component:
+                component.setdefault("refWaveNm", waves[0])
     row: dict[str, Any] = {"dz_um": dz, "gap_mm": gap["d"], "strehl": [], "depths_mk": []}
     for wi, wave in enumerate(waves):
         if dz == 0.0 and wi == 0:
@@ -680,9 +714,10 @@ def _focus_plane(
                 raise ValueError(f"焦面 {dz} µm、{wave:g} nm、{field} 未收敛")
             scores.append(spot["strehl"])
             if wi == 0:
+                transmitted = oo.scale_psf_power(spot, power, meta["transmission"])
                 trap = calc_dipole_trap(
-                    species, wave, power, spot["waist_x_um"], spot["waist_y_um"],
-                    peak_i_mw_um2=power * spot["peak_i_per_trans_um2"],
+                    species, wave, transmitted, spot["waist_x_um"], spot["waist_y_um"],
+                    peak_i_mw_um2=spot["peak_i_mw_um2"],
                 )
                 if not trap["valid"]:
                     raise ValueError(trap.get("reason", "焦面阱深计算无效"))
@@ -727,6 +762,13 @@ def scan_array_focus(
     primary = float(array["wave_nm"])
     if not math.isclose(primary, od.resolve_wavelengths(design)["primary_nm"], rel_tol=0.0, abs_tol=1e-6):
         raise ValueError("焦面扫描处方与原阵列的主波长不一致")
+    if array.get("source_design") != od.snapshot_design(design) or not array.get("source_settings"):
+        raise ValueError("焦面扫描处方与原阵列不一致，请重新计算阵列")
+    # Resolve glass data afresh, including AGF overrides that may have changed
+    # without an edit to the prescription. Do not export local catalog paths.
+    _, current_meta = oo.build_optic(design, agf_dirs=agf_dirs)
+    if array["source_settings"] != _array_settings(array, current_meta["primary_indices"]):
+        raise ValueError("焦面扫描处方或计算条件与原阵列不一致，请重新计算阵列")
     if waves_nm is None:
         waves = parse_focus_waves(None, design)
     else:

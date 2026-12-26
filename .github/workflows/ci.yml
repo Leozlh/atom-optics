@@ -39,5 +39,14 @@ jobs:
           MPLBACKEND: Agg
         run: |
           make release
+          node examples/compare_focus.cjs
+          make benchmark
           python -m zipfile -t build/冷原子绘图包.zip
-          git diff --exit-code -- editor/catalog.js
+          git diff --exit-code -- editor/catalog.js benchmarks/zemax/zmx/
+
+      - name: Check editor and array reports in headless Chrome
+        env:
+          MPLBACKEND: Agg
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save --ignore-scripts playwright@1.56.1
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" make test-e2e

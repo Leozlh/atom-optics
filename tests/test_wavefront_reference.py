@@ -52,4 +52,11 @@ class ReferenceSphereTests(unittest.TestCase):
             bi = od.analyze(trial, with_pop=False)
             ol = oo.analyze_optiland(trial, with_psf=False)
             self.assertAlmostEqual(bi["efl_mm"], ol["paraxial"]["efl_mm"], places=6)
-            self.assertLess(abs(bi["fields"][0]["rms_um"] - ol["fields"][0]["rms_um"]), 0.25)
+            # Compare equal-weight centroid RMS on identical rays. SpotDiagram's
+            # default six rings differ from the built-in 61-point pupil.
+            optic, _ = oo.build_optic(trial, apodize_gaussian=False)
+            ray = optic.trace_generic(Hx=0., Hy=0., Px=od._PUPIL_U, Py=od._PUPIL_V, wavelength=wave*1e-3)
+            valid = ray.i > 0
+            np.testing.assert_array_equal(valid, ~bi["fields"][0]["clipped"])
+            rms_um = 1e3 * np.sqrt(np.var(ray.x[valid]) + np.var(ray.y[valid]))
+            self.assertLess(abs(bi["fields"][0]["rms_um"] - rms_um), 0.001)

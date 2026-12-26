@@ -178,7 +178,9 @@ def _page(ol, array, registration):
         _matrix(page, 7, array, "u_mk")
         _matrix(page, 98, array, "strehl")
         power = f"{array['power_mw_per_trap']:g} mW per trap"
-        if "power_mw_per_trap_pupil" in array:
+        if "power_transmitted_min_mw" in sm:
+            power = f"{array['power_mw_per_trap']:g} mW in   ·   {sm['power_transmitted_min_mw']:.3f} mW min out"
+        elif "power_mw_per_trap_pupil" in array:
             power = f"{array['power_mw_per_trap']:g} mW in   ·   {array['power_mw_per_trap_pupil']:.3f} mW in pupil"
         page.text(5, 121, f"{power}   ·   depth RMS {sm['trap_depth_rms_pct']:.2f}%", color=MUTED)
         span = " × ".join(f"{v:.1f}" for v in array["span_um"])
@@ -202,6 +204,15 @@ def _page(ol, array, registration):
         ax.set_yticks([0, .4, .8, 1])
         txt = (f"{sm['unconverged_sites']} sites require finer sampling" if sm["unconverged_sites"]
                else f"Sites with Strehl ≥ 0.80     {sm['diffraction_limited_pct']:.1f}%")
+        scan = array.get("focus_scan")
+        if scan and not sm["unconverged_sites"]:
+            nominal = next((p for p in scan["planes"] if p["dz_um"] == 0), None)
+            if nominal and len(scan["waves_nm"]) <= 3:
+                minima = [f"{w:g} nm {min(scores):.3f}" for w, scores in
+                          zip(scan["waves_nm"], nominal["strehl"], strict=True)]
+                line = "Min S    " + "   ·   ".join(minima)
+                if len(line) <= 54:
+                    txt = line
         page.text(96, 178, txt, color=MUTED)
     else:
         page.panel(96, 131, "f", "Field distortion")
@@ -213,6 +224,10 @@ def render(design, ol, stem: Path, *, array=None, registration=None):
     """Stage PDF, PNG and a reloadable JSON snapshot before replacing prior results."""
     import pymupdf as pdf
 
+    snapshot = od.snapshot_design(design)
+    for result in (ol, array, (array or {}).get("focus_scan")):
+        if result is not None and result.get("source_design") != snapshot:
+            raise ValueError("结果与导出处方不一致，请重新计算")
     stem.parent.mkdir(parents=True, exist_ok=True)
     style = {"font.family": "DejaVu Sans", "font.size": 7.4, "pdf.fonttype": 42,
              "text.color": INK, "axes.labelcolor": INK, "axes.edgecolor": MUTED, "axes.linewidth": .6,
@@ -234,7 +249,7 @@ def render(design, ol, stem: Path, *, array=None, registration=None):
             if isinstance(value, (np.floating, float)):
                 return float(value) if np.isfinite(value) else None
             return value
-        payload = dict(design=od.snapshot_design(design), analysis=serial(ol),
+        payload = dict(design=snapshot, analysis=serial(ol),
                        array=serial(array), registration=serial(registration))
         files[2].write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
         return [p.replace(stem.parent/p.name) for p in files]

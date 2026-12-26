@@ -188,6 +188,8 @@ test("scalar PSF has finite pupil broadening and responds to a mismatched window
 test("physical objective keeps seven surfaces and one symbol through saved JSON and ZMX",()=>{
   const design=require("../examples/open_objective_na047.optics.json");
   assert.deepEqual(design,D.PRESETS[design.name]);
+  const quick=D.analyze(design);
+  assert.ok(Math.abs(quick.atomTrap.uMk/D.computePSF(design,quick).atomTrap.uMk-1)<.02);
   const snapshot=D.snapshotDesign(design);
   const faces=D.expandSurfaces(design).filter(s=>s.ci===1);
   assert.equal(faces.length,7);
@@ -243,7 +245,7 @@ test("scan samples match independent estimates, omit invalid gaps and preserve n
     probe.components[ci].d=row.d;
     const a=D.analyze(probe);
     assert.deepEqual([row.strehl,row.waist,row.depth,row.defocus,row.rms],
-      [a.fields[0].strehl,a.wEffUm,a.rb87.uMk,a.gauss1.zWaistOffset*1000,a.fields[0].rmsUm]);
+      [a.fields[0].strehl,a.wEffUm,a.rb87Effective.uMk,a.gauss1.zWaistOffset*1000,a.fields[0].rmsUm]);
   }
   assert.deepEqual(trap,before);
   assert.equal(D.scanGap(trap,ci,1).length,28);
@@ -336,7 +338,7 @@ test("all optimizer previews score actual rounded prescriptions and expose trade
       assert.ok(Number.isFinite(start.cost) && start.cost>=0);
       assert.ok(end.cost<=start.cost+1e-9, p.name+" "+mode);
       if(mode==="sensitivity" && i===0){
-        assert.ok(Math.abs(start.tiltRss-.018585768)<1e-8);
+        assert.ok(Math.abs(start.tiltRss-.016395526)<1e-8);
         assert.ok(end.tiltRss<start.tiltRss);
         assert.ok(result.analysis.fields[0].rmsUm>base.fields[0].rmsUm);
       }
@@ -1016,4 +1018,39 @@ test("P29 Optiland real_um takes priority and missing coordinates never yield fa
   }
   assert.throws(()=>row({ideal_um:[1,2],u_mk:1}),/坐标/);
   assert.throws(()=>row({real_um:[1,2],u_mk:1}),/坐标/);
+});
+
+test("refocus keeps the nominal state with no errors and never degrades the same trials", () => {
+  const d = require("../examples/open_objective_na047.optics.json");
+  const rows = D.defaultTDE(d);
+  assert.deepEqual(rows.filter(r=>r.id==="OL").map(r=>r.op), ["TTHI","TEDY","TETX"]);
+  assert.ok(rows.some(r => r.id==="WIN" && r.op==="TIND"));
+  const zero = D.runMonteCarlo(d, rows.map(r=>({...r,enabled:false})), 40, 42);
+  assert.equal(zero.travelMax,0);
+  assert.equal(zero.yieldS80,100);
+  assert.ok(zero.strehls.every(v => v===D.analyze(d).fields[0].strehl));
+  const raw = D.runMonteCarlo(d, rows, 40, 42, {compensate:false});
+  const focused = D.runMonteCarlo(d, rows, 40, 42);
+  assert.ok(focused.travelMax > 0 && focused.travelMax <= 3);
+  assert.ok(focused.strehls.every((s,i)=>s>=raw.strehls[i]));
+});
+
+test("species reference anchors, legacy Rb alias and invalid inputs", () => {
+  for(const [sp, nm, alpha] of [["Rb87",1064,687],["Cs133",1064,1162],["Sr88",813.4,286],["Yb171",759.37,186]]){
+    const t=D.calcDipoleTrap(sp,nm,1,.85);
+    assert.equal(t.alphaAu,alpha);
+    assert.equal(t.scatteringModel,"scalar_elastic_rayleigh");
+    assert.equal(D.calcDipoleTrap(sp,0,1,.85).valid,false);
+  }
+  assert.equal(D.calcRb87Trap(813,1,.85).gammaSc,D.calcDipoleTrap("Rb87",813,1,.85).gammaSc);
+  assert.throws(()=>D.calcDipoleTrap("unknown",813,1,.85),/未知原子/);
+});
+
+test("array maps reject a stale source gap even if the outer design was replaced", () => {
+  const d = structuredClone(require("../examples/open_objective_na047.optics.json"));
+  d.wavelengths = [{nm:780}, {nm:852,primary:true}];
+  const report = {design:structuredClone(d),array:{wave_nm:852,source_design:D.snapshotDesign(d)}};
+  D.checkReportDesign(report,d);
+  report.array.source_design.components.at(-2).d += .004;
+  assert.throws(()=>D.checkReportDesign(report,d),/不匹配/);
 });

@@ -170,7 +170,7 @@ def build(*, with_report=False, focus_workers=1):
                 archive.write(path, path.name)
             for path in design_files + module_files:
                 archive.write(path, path.relative_to(stage))
-            sources = ["README.md", "README_zh.md", "CITATION.cff", "docs/VERIFICATION.md", "examples/design_figure.json", "examples/compare_focus.cjs", "diagrams.py", "figure_layout.py",
+            sources = ["LICENSE", "README.md", "README_zh.md", "CITATION.cff", "docs/VERIFICATION.md", "examples/design_figure.json", "examples/compare_focus.cjs", "diagrams.py", "figure_layout.py",
                        "optics_project.py", "cold_atoms.py", "draw.py", "compose.py", "workbench_server.py", "optics_glass.py", "optics_zmx.py", "optics_design.py",
                        "optics_aberration.py", "optics_tolerance.py", "requirements.txt",
                        "editor/index.html", "editor/design.css", "editor/figure_composer.js", "editor/app.js", "editor/atoms.js", "editor/optics.js", "editor/modules.js",
@@ -184,7 +184,7 @@ def build(*, with_report=False, focus_workers=1):
                         "examples/zemax_blackbox_objective_template.json",
                         "optics_report.py", "optics_trap.py", "optics_optiland.py", "optics_neutral_atom.py", "zemax_reference.py",
                         "tests/test_neutral_atom.py", "tests/test_optiland.py", "tests/test_benchmark_zemax.py",
-                        "tests/test_report.py", "benchmarks/zemax/run_benchmark.py", "benchmarks/zemax/README.md",
+                        "tests/test_report.py", "tests/test_wavefront_reference.py", "tests/test_reliability.py", "benchmarks/zemax/run_benchmark.py", "benchmarks/zemax/README.md",
                         "benchmarks/zemax/export_zemax_reference.ZPL"]
             for name in sources:
                 archive.write(ROOT / name, name)

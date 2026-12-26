@@ -65,7 +65,7 @@ def default_tde(design: dict[str, Any], grade: str = "standard") -> list[dict[st
             r_ref = abs(float(c.get("r1", c.get("R", 0.0))))
             if r_ref > 1e-3:
                 tde.append({"op": "TRAD", "ci": ci, "id": cid, "label": f"{cid} 曲率半径", "tol": round(r_ref * g["trad_pct"] / 100.0, 4), "unit": "mm"})
-        elif kind == "OBJECTIVE":
+        elif kind in ("OBJECTIVE", "REAL_OBJECTIVE"):
             tde.append({"op": "TTHI", "ci": ci, "id": cid, "label": f"{cid} 到窗口距", "tol": g["air_d_mm"] * 0.6, "unit": "mm"})
             tde.append({"op": "TEDY", "ci": ci, "id": cid, "label": f"{cid} 物镜偏心", "tol": g["decenter_mm"] * 0.6, "unit": "mm"})
             tde.append({"op": "TETX", "ci": ci, "id": cid, "label": f"{cid} 物镜倾斜", "tol": g["tilt_deg"] * 0.6, "unit": "deg"})
@@ -134,44 +134,82 @@ def apply_compensators(design: dict[str, Any], compensators: list[dict[str, Any]
     if not compensators:
         return od.analyze(design, with_pop=False), []
 
-    # Fast warm-start: paraxial refocus on the image-side spacing compensator.
-    base_vals = [float(design["components"][cp["ci"]].get(cp["attr"], 0.0)) for cp in compensators]
-    init_deltas = np.zeros(len(compensators), dtype=float)
-    lb = np.array([float(cp.get("min_delta", -3.0)) for cp in compensators], dtype=float)
-    ub = np.array([float(cp.get("max_delta", 3.0)) for cp in compensators], dtype=float)
-
-    pre = od.analyze(design, with_pop=False)
-    dz0 = pre["gauss1"]["z_waist_offset"]
-    if compensators[0]["attr"] == "d" and abs(dz0) < abs(ub[0]):
-        init_deltas[0] = float(np.clip(dz0, lb[0], ub[0]))
-        design["components"][compensators[0]["ci"]]["d"] = max(0.2, base_vals[0] + init_deltas[0])
-
-    if fast and len(compensators) == 1:
-        return od.analyze(design, with_pop=False), init_deltas.tolist()
-
-    def res_fn(deltas: np.ndarray) -> np.ndarray:
-        for k, cp in enumerate(compensators):
-            val = base_vals[k] + float(deltas[k])
-            if cp["attr"] == "d":
-                val = max(0.2, val)
-            design["components"][cp["ci"]][cp["attr"]] = val
-        a = od.analyze(design, with_pop=False)
-        f0 = a["fields"][0]
-        return np.array([f0["opd_rms"] * 25.0, f0["rms_um"] * 2.0, a["gauss1"]["z_waist_offset"] * 1e3 * 0.15])
-
-    sol = least_squares(res_fn, init_deltas, bounds=(lb, ub), x_scale=0.1,
-                        xtol=1e-5, ftol=1e-5, max_nfev=18 if fast else 28)
+    comps = design["components"]
+    base = np.array([float(comps[cp["ci"]].get(cp["attr"], 0.0)) for cp in compensators])
+    lb = np.array([float(cp.get("min_delta", -3.0)) for cp in compensators])
+    ub = np.array([float(cp.get("max_delta", 3.0)) for cp in compensators])
     for k, cp in enumerate(compensators):
-        val = base_vals[k] + float(sol.x[k])
-        design["components"][cp["ci"]][cp["attr"]] = max(0.2, val) if cp["attr"] == "d" else val
-    return od.analyze(design, with_pop=False), [float(v) for v in sol.x]
+        if cp["attr"] == "d":
+            lb[k] = max(lb[k], min(0.0, 0.2 - base[k]))
+    if not np.all((lb <= 0) & (ub >= 0) & np.isfinite(lb) & np.isfinite(ub)):
+        raise ValueError("补偿器行程必须有限并包含原位 0")
+
+    def move(deltas):
+        for cp, value in zip(compensators, base + deltas):
+            comps[cp["ci"]][cp["attr"]] = float(value)
+
+    best = np.zeros_like(base)
+    best_var = math.inf
+    wave = od.resolve_wavelengths(design)["primary_nm"]
+    field = od.resolve_fields(design)[:1]
+
+    def probe(deltas):
+        nonlocal best, best_var
+        move(deltas)
+        with od.use_custom_glasses(design.get("customGlasses")):
+            surfaces = od.expand_surfaces(design)
+            ap = od.resolve_aperture(design, surfaces, wave)
+            f = od._trace_fields(surfaces, wave, field, ap)[0][0]
+        variance = f["opd_rms"] ** 2
+        if variance < best_var:
+            best, best_var = deltas.copy(), variance
+        return variance
+
+    # Fit local OPD variance versus final spacing, then trace the predicted
+    # minimum. Keep the unshifted trial in the candidate set even for DLS.
+    zero = np.zeros_like(base)
+    f0 = probe(zero)
+    if compensators[0]["attr"] == "d" and compensators[0]["ci"] == len(comps) - 2:
+        def axial(dz):
+            delta = zero.copy()
+            delta[0] = dz
+            return probe(delta)
+
+        h = min(0.001, (ub[0] - lb[0]) / 4)
+        if h > 0:
+            if ub[0] < h:
+                h = -h
+            x = -h if lb[0] <= -h <= ub[0] else 2*h
+            sx, sh = (axial(x) - f0) / x, (axial(h) - f0) / h
+            curvature = (sh - sx) / (h - x)
+            if curvature > 0:
+                axial(np.clip((h - sh / curvature) / 2, lb[0], ub[0]))
+
+    free = lb < ub
+    if free.any() and (not fast or len(base) > 1 or compensators[0]["ci"] != len(comps) - 2
+                       or compensators[0]["attr"] != "d"):
+        def residual(x):
+            delta = zero.copy()
+            delta[free] = x
+            return [math.sqrt(probe(delta))]
+
+        least_squares(residual, best[free], bounds=(lb[free], ub[free]), x_scale=0.1,
+                      xtol=1e-5, ftol=1e-5, max_nfev=10 if fast else 28)
+    move(best)
+    return od.analyze(design, with_pop=False), best.tolist()
+
+
+def _active_tde(design, tde, grade):
+    items = tde if tde is not None else default_tde(design, grade=grade)
+    return [row for row in items if row.get("enabled") is not False and
+            math.isfinite(float(row["tol"])) and float(row["tol"]) > 0]
 
 
 def run_sensitivity(design: dict[str, Any], tde: list[dict[str, Any]] | None = None,
                     compensators: list[dict[str, Any]] | None = None,
                     grade: str = "standard") -> dict[str, Any]:
     """Zemax-style Sensitivity Analysis: perturbs each TDE item ±tol with compensators + Worst Offenders."""
-    tde_list = tde if tde is not None else default_tde(design, grade=grade)
+    tde_list = _active_tde(design, tde, grade)
     comp_list = compensators if compensators is not None else default_compensators(design)
 
     nom = od.analyze(design, with_pop=False)
@@ -234,7 +272,7 @@ def run_inverse_sensitivity(design: dict[str, Any], tde: list[dict[str, Any]] | 
                             compensators: list[dict[str, Any]] | None = None,
                             max_delta_opd: float = 0.025, grade: str = "standard") -> list[dict[str, Any]]:
     """Zemax/Optiland Inverse Sensitivity: solve max allowable tolerance limit per TDE item for a fixed ΔOPD budget."""
-    tde_list = tde if tde is not None else default_tde(design, grade=grade)
+    tde_list = _active_tde(design, tde, grade)
     comp_list = compensators if compensators is not None else default_compensators(design)
     nom_opd = od.analyze(design, with_pop=False)["fields"][0]["opd_rms"]
     target_opd = nom_opd + max_delta_opd
@@ -243,13 +281,16 @@ def run_inverse_sensitivity(design: dict[str, Any], tde: list[dict[str, Any]] | 
     for item in tde_list:
         nom_tol = max(1e-5, float(item["tol"]))
 
-        def eval_delta(val: float) -> float:
+        def eval_signed(val: float) -> float:
             trial = copy.deepcopy(design)
             apply_tde_perturbation(trial, item, val)
             a, _ = apply_compensators(trial, comp_list, fast=True)
             return a["fields"][0]["opd_rms"]
 
-        # Bracket & bisect allowable positive limit in [0.05*nom_tol, 12*nom_tol].
+        def eval_delta(val):
+            return max(eval_signed(val), eval_signed(-val))
+
+        # Bracket the symmetric tolerance using the worse of the two signs.
         lo, hi = 0.0, nom_tol
         # Expand upper bracket if nominal tolerance is already well within budget.
         for _ in range(4):
@@ -298,7 +339,7 @@ def run_monte_carlo(design: dict[str, Any], tde: list[dict[str, Any]] | None = N
                     n_trials: int = 80, dist: str = "normal", seed: int = 42,
                     grade: str = "standard", save_worst_zmx: Path | None = None) -> dict[str, Any]:
     """Full Zemax-grade Monte Carlo Tolerance Analysis with multi-DOF compensators & worst-case .zmx export."""
-    tde_list = tde if tde is not None else default_tde(design, grade=grade)
+    tde_list = _active_tde(design, tde, grade)
     comp_list = compensators if compensators is not None else default_compensators(design)
     rng = np.random.default_rng(seed)
 
@@ -313,13 +354,16 @@ def run_monte_carlo(design: dict[str, Any], tde: list[dict[str, Any]] | None = N
             v = _sample_dist(rng, dist) * float(item["tol"])
             ang = float(rng.uniform(0.0, math.pi)) if item["op"].upper() == "TIRR" else 0.0
             apply_tde_perturbation(trial, item, v, tirr_angle=ang)
-        a, travel = apply_compensators(trial, comp_list, fast=True)
+        if tde_list:
+            a, travel = apply_compensators(trial, comp_list, fast=True)
+        else:
+            a, travel = od.analyze(trial, with_pop=False), [0.0] * len(comp_list)
         f0 = a["fields"][0]
         s_val = f0["strehl"]
         strehls.append(s_val)
         opds.append(f0["opd_rms"])
         rms_list.append(f0["rms_um"])
-        trap_u_list.append(a["rb87"]["u_mk"] if a["rb87"].get("valid") else 0.0)
+        trap_u_list.append(a["rb87_effective"]["u_mk"] if a["rb87_effective"].get("valid") else 0.0)
         travels.append(travel)
         if s_val < worst_strehl:
             worst_strehl = s_val

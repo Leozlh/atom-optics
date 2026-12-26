@@ -27,6 +27,7 @@ def _catalog_data() -> dict[str, Any]:
 
 
 _DATA = _catalog_data()
+ATOM_DATA = _DATA["ATOM_SPECIES"]
 GLASS, CATALOG, PRESETS, SOURCES = (_DATA[key] for key in ("GLASS", "CATALOG", "PRESETS", "SOURCES"))
 
 COATINGS: dict[str, dict[str, Any]] = {
@@ -237,6 +238,7 @@ def compute_transmission(
     design: dict[str, Any],
     surfs: list[dict[str, Any]],
     wavelengths: dict[str, Any],
+    *, index_at=None,
 ) -> dict[str, Any]:
     global_coat = str(design.get("coating") or "auto")
     comps = design.get("components", [])
@@ -251,7 +253,7 @@ def compute_transmission(
             worst = None
             for i, s in enumerate(surfs):
                 st = s.get("surfType", "STANDARD")
-                if st in ("IMAGE", "STOP"):
+                if st in ("IMAGE", "STOP", "COORDBRK", "ZERNIKE_PHASE"):
                     continue
                 if st in ("OBJECTIVE", "PARAXIAL"):
                     n_cur = 1.0
@@ -259,14 +261,15 @@ def compute_transmission(
                 comp = comps[s["ci"]] if 0 <= int(s.get("ci", -1)) < len(comps) else {}
                 part_band = CATALOG.get(s.get("part", ""), {}).get("bandNm")
                 coat = s.get("coating") or comp.get("coating") or global_coat
+                coating_r = s.get("coatingR", comp.get("coatingR"))
                 r_surf = 0.0
                 if s.get("glass") == "MIRROR":
-                    r_surf = max(0.0, min(1.0, float(comp["coatingR"]))) if "coatingR" in comp and comp["coatingR"] is not None else 0.005
+                    r_surf = max(0.0, min(1.0, float(coating_r))) if coating_r is not None else 0.005
                 else:
-                    n_next = surface_index(s, wnm)
+                    n_next = index_at(i, wnm) if index_at is not None else surface_index(s, wnm)
                     if abs(n_next - n_cur) > 1e-6:
-                        if "coatingR" in comp and comp["coatingR"] is not None:
-                            r_surf = max(0.0, min(1.0, float(comp["coatingR"])))
+                        if coating_r is not None:
+                            r_surf = max(0.0, min(1.0, float(coating_r)))
                         else:
                             r_surf = surface_reflectance(n_cur, n_next, wnm, coat, part_band)
                     n_cur = n_next

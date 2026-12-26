@@ -1,4 +1,4 @@
-"""Optiland-backed sequential optical design kernel for Mac-native Zemax parity.
+"""Optiland-backed sequential optical design kernel for local optical analysis.
 
 Bridges the project's component-level design schema (and standard Zemax .zmx
 files) into Optiland 0.7+ to provide:
@@ -67,6 +67,52 @@ def require_optiland() -> None:
         )
 
 
+# Zemax Fringe -> orthonormal Noll mapping for low-order terms
+# Note: Fringe polynomials are unnormalized; conversion factors align RMS scale to Noll.
+_FRINGE_TO_NOLL_SCALE: dict[int, tuple[int, float]] = {
+    1: (1, 1.0),
+    2: (2, 0.5),
+    3: (3, 0.5),
+    4: (4, 1.0 / math.sqrt(3.0)),
+    5: (6, 1.0 / math.sqrt(6.0)),
+    6: (5, 1.0 / math.sqrt(6.0)),
+    7: (8, 1.0 / math.sqrt(8.0)),
+    8: (7, 1.0 / math.sqrt(8.0)),
+    9: (11, 1.0 / math.sqrt(5.0)),
+    10: (10, 1.0 / math.sqrt(8.0)),
+    11: (9, 1.0 / math.sqrt(8.0)),
+    12: (12, 1.0 / math.sqrt(10.0)),
+    13: (13, 1.0 / math.sqrt(10.0)),
+    14: (16, 1.0 / math.sqrt(12.0)),
+    15: (17, 1.0 / math.sqrt(12.0)),
+    16: (22, 1.0 / math.sqrt(7.0)),
+}
+
+
+def normalize_zernikes(coeffs, convention):
+    """Validate and convert OPD coefficients without requiring Optiland."""
+    if convention not in ("fringe", "noll"):
+        raise ValueError("Zernike convention 必须是 fringe 或 noll")
+    noll_coeffs: dict[int, float] = {}
+    for k, v in coeffs.items():
+        idx = int(str(k).lstrip("Zz"))
+        val = float(v)
+        if not math.isfinite(val):
+            raise ValueError(f"Zernike 系数 Z{idx} 必须有限")
+        if val == 0:
+            continue
+        if convention == "fringe":
+            if idx not in _FRINGE_TO_NOLL_SCALE:
+                raise ValueError(f"暂不支持 Fringe Zernike 项 Z{idx}")
+            noll_j, scale = _FRINGE_TO_NOLL_SCALE[idx]
+            noll_coeffs[noll_j] = noll_coeffs.get(noll_j, 0.0) + val * scale
+        else:
+            if not (1 <= idx <= 17 or idx == 22):
+                raise ValueError(f"暂不支持 Noll Zernike 项 Z{idx}")
+            noll_coeffs[idx] = noll_coeffs.get(idx, 0.0) + val
+    return noll_coeffs
+
+
 # ---- Exact Sellmeier & Zernike Phase Extensions for Optiland ----
 
 if OPTILAND_AVAILABLE:
@@ -133,7 +179,7 @@ if OPTILAND_AVAILABLE:
             return cls(data["name"], tuple(data["A"]))
 
     def _noll_val_and_grad(noll: int, u: Any, v: Any) -> tuple[Any, Any, Any]:
-        """Return (Z_j(u,v), dZ/du, dZ/dv) for orthonormal Noll Zernike j in 1..15, 22."""
+        """Return (Z_j(u,v), dZ/du, dZ/dv) for orthonormal Noll Zernike j in 1..17, 22."""
         r2 = u * u + v * v
         z0 = be.zeros_like(u)
         o1 = be.ones_like(u)
@@ -195,30 +241,17 @@ if OPTILAND_AVAILABLE:
                 s * (12.0 * u * u * v - 4.0 * v**3),
                 s * (4.0 * u**3 - 12.0 * u * v * v),
             )
+        if noll in (16, 17):
+            scale = math.sqrt(12.0)
+            poly = scale * (10*r2*r2 - 12*r2 + 3)
+            axis = u if noll == 16 else v
+            deriv = scale * (40*r2 - 24) * axis
+            return poly * axis, deriv * u + (poly if noll == 16 else 0), deriv * v + (poly if noll == 17 else 0)
         if noll == 22:
             s = math.sqrt(7.0)
             d = s * (120.0 * r2 * r2 - 120.0 * r2 + 24.0)
             return s * (20.0 * r2**3 - 30.0 * r2 * r2 + 12.0 * r2 - 1.0), d * u, d * v
         raise ValueError(f"暂不支持 Noll Zernike 项 Z{noll}")
-
-    # Fringe (Zemax Zernike Standard/Fringe) -> orthonormal Noll mapping for low-order terms
-    # Note: Fringe polynomials are unnormalized; conversion factors align RMS scale to Noll.
-    _FRINGE_TO_NOLL_SCALE: dict[int, tuple[int, float]] = {
-        1: (1, 1.0),
-        2: (2, 0.5),
-        3: (3, 0.5),
-        4: (4, 1.0 / math.sqrt(3.0)),
-        5: (6, 1.0 / math.sqrt(6.0)),
-        6: (5, 1.0 / math.sqrt(6.0)),
-        7: (8, 1.0 / math.sqrt(8.0)),
-        8: (7, 1.0 / math.sqrt(8.0)),
-        9: (11, 1.0 / math.sqrt(5.0)),
-        10: (10, 1.0 / math.sqrt(8.0)),
-        11: (9, 1.0 / math.sqrt(8.0)),
-        12: (12, 1.0 / math.sqrt(10.0)),
-        13: (13, 1.0 / math.sqrt(10.0)),
-        16: (22, 1.0 / math.sqrt(7.0)),
-    }
 
     class ZernikePhaseProfile(BasePhaseProfile):
         """Thin phase sheet encoding Noll or Fringe Zernike OPD coefficients (in waves).
@@ -243,20 +276,10 @@ if OPTILAND_AVAILABLE:
             self.norm_radius = float(norm_radius)
             self.ref_wave_um = float(ref_wave_um)
             self.convention = convention.lower()
+            if not all(math.isfinite(x) and x > 0 for x in (self.norm_radius, self.ref_wave_um)):
+                raise ValueError("Zernike 归一化半径和参考波长须为有限正数")
             self.achromatic_opl = bool(achromatic_opl)
-            self.noll_coeffs: dict[int, float] = {}
-            for k, v in coeffs.items():
-                idx = int(str(k).lstrip("Zz"))
-                val = float(v)
-                if abs(val) < 1e-15:
-                    continue
-                if self.convention == "fringe":
-                    if idx not in _FRINGE_TO_NOLL_SCALE:
-                        continue
-                    noll_j, scale = _FRINGE_TO_NOLL_SCALE[idx]
-                    self.noll_coeffs[noll_j] = self.noll_coeffs.get(noll_j, 0.0) + val * scale
-                else:
-                    self.noll_coeffs[idx] = self.noll_coeffs.get(idx, 0.0) + val
+            self.noll_coeffs = normalize_zernikes(coeffs, self.convention)
 
         def _rad_scale(self, wavelength: Any) -> Any:
             if self.achromatic_opl and wavelength is not None:
@@ -502,6 +525,13 @@ def _expand_for_optiland(design: dict[str, Any]) -> tuple[list[dict[str, Any]], 
     """
     notes: list[str] = []
     surfs: list[dict[str, Any]] = []
+    default_wave = od.resolve_wavelengths(design)["primary_nm"]
+
+    def reference_um(component):
+        if "refWaveNm" in component:
+            return float(component["refWaveNm"]) * 1e-3
+        return float(component.get("refWaveUm", default_wave * 1e-3))
+
     for ci, raw in enumerate(design.get("components", [])):
         c = od.resolve_part(raw)
         kind = c.get("kind", "STOP")
@@ -519,8 +549,8 @@ def _expand_for_optiland(design: dict[str, Any]) -> tuple[list[dict[str, Any]], 
 
         if kind == "REAL_OBJECTIVE":
             # Use the very same radii, signed aspheres and gaps as the ZMX writer.
-            for si, face in enumerate(od.expand_surfaces({"components": [raw]})):
-                face.update(ci=ci, isStop=False, isImage=False, physical_aperture=True)
+            for si, face in enumerate(od.expand_surfaces({"components": [raw]}, normalize_stop=False)):
+                face.update(ci=ci, isImage=False)
                 face.update(pert if si == 0 else dict(dx=0., dy=0., rx=0., ry=0., rz=0.))
                 surfs.append(face)
         elif kind == "ZERNIKE_PHASE":
@@ -535,7 +565,7 @@ def _expand_for_optiland(design: dict[str, Any]) -> tuple[list[dict[str, Any]], 
                 "ca": ca,
                 "zernikeCoeffs": dict(c.get("zernikeCoeffs", c.get("coeffs", {}))),
                 "normRadius": float(c.get("normRadius", ca)),
-                "refWaveUm": float(c.get("refWaveUm", float(design.get("wave", 813.0)) * 1e-3)),
+                "refWaveUm": reference_um(c),
                 "convention": str(c.get("convention", "noll")),
                 "isStop": False,
                 "isImage": False,
@@ -566,6 +596,7 @@ def _expand_for_optiland(design: dict[str, Any]) -> tuple[list[dict[str, Any]], 
                 s["ry"] = math.radians(float(s.get("tiltYDeg", 0.0)) + float(s.get("surfTiltY", 0.0)))
                 s["rz"] = 0.0
                 if s["surfType"] == "OBJECTIVE" and c.get("zernikeCoeffs"):
+                    s["refWaveUm"] = reference_um(c)
                     s["zernikeCoeffs"] = dict(c["zernikeCoeffs"])
                     s["zernikeConvention"] = str(c.get("convention", "noll"))
                     s["zernikeNormRadius"] = float(c.get("normRadius", s["ca"]))
@@ -647,7 +678,7 @@ def build_optic(
         lens.wavelengths.add(value=wu, is_primary=(idx_w == 0))
 
     # Optiland applies exp(-rho²/(2 sigma²)) to intensity, not amplitude.
-    # powerMw is incident before this circular pupil. No coating losses assumed.
+    # powerMw is incident before this circular pupil. Coating loss is applied after PSF normalization.
     use_gauss = (ap["apodization"] == "gaussian") if apodize_gaussian is None else bool(apodize_gaussian)
     pupil = {"profile": "uniform", "epd_mm": epd, "clip_transmission": 1.0}
     if use_gauss:
@@ -666,6 +697,7 @@ def build_optic(
     has_stop = any(s.get("isStop") for s in surfs)
     surface_map: list[dict[str, Any]] = []
     component_surfaces: dict[int, list[int]] = {}
+    physical_indices = []
     ol_idx = 1
     has_ideal_objective = False
 
@@ -682,7 +714,9 @@ def build_optic(
             "index": ol_idx,
             "comment": f"{s['id']} {s.get('label', '')}".strip(),
         }
-        if s.get("physical_aperture"):
+        if not is_image and stype != "COORDBRK":
+            if not math.isfinite(s["ca"]) or s["ca"] <= 0:
+                raise ValueError(f"{s['id']} 通光半径须为有限正数")
             common["aperture"] = 2.0 * s["ca"]  # Optiland numeric aperture is a diameter.
         if not is_image:
             common["thickness"] = thickness
@@ -729,7 +763,7 @@ def build_optic(
                 z_prof = ZernikePhaseProfile(
                     coeffs=z_coeffs,
                     norm_radius=float(s.get("zernikeNormRadius", s["ca"])),
-                    ref_wave_um=wave1_nm * 1e-3,
+                    ref_wave_um=s["refWaveUm"],
                     convention=str(s.get("zernikeConvention", "noll")),
                 )
                 lens.surfaces.add(
@@ -811,11 +845,19 @@ def build_optic(
             ol_idx += 1
         # Only the physical surface carries the component's spacing, never its inserted phase sheets.
         component_surfaces.setdefault(s["ci"], []).append(ol_idx - 1)
+        physical_indices.append(ol_idx - 1)
 
     if has_ideal_objective:
         notes.append("当前包含理想窗补/Zernike等效物镜；高精度装调建议替换为 REAL_OBJECTIVE 真实多片处方或导入 Zemax 导出波前。")
 
+    # Use the exact same materials as the compiled lens, including AGF files.
+    def index_at(i, nm):
+        return float(np.asarray(lens.surfaces[physical_indices[i]].material_post.n(nm * 1e-3)).item())
+
     meta = {
+        "transmission": od.compute_transmission(design, surfs, w_info, index_at=index_at),
+        "primary_indices": [index_at(i, wave1_nm) for i, face in enumerate(surfs)
+                            if not face.get("isImage") and face.get("glass") != "MIRROR"],
         "epd_mm": epd,
         "r_pupil_mm": r_pupil,
         "pupil": pupil,
@@ -962,6 +1004,29 @@ def _zoom_peak(obj: Any, *, image: bool = False, vectorial: bool = False) -> dic
     return out
 
 
+def _aperture_transmission(obj):
+    """Fraction of *incident pupil* power surviving all physical apertures."""
+    data = obj.get_data(obj.fields[0], obj.wavelengths[0])
+    intensity = np.asarray(data.intensity)
+    valid = np.isfinite(intensity) & (intensity > 0)
+    apod = obj.optic.apodization
+    weights = np.ones_like(intensity) if apod is None else np.asarray(
+        apod.get_intensity(obj.distribution.x, obj.distribution.y))
+    total = float(weights.sum())
+    if not math.isfinite(total) or total <= 0 or not valid.any():
+        raise ValueError("瞳面无有效光功率")
+    return float(weights[valid].sum()) / total
+
+
+def scale_psf_power(spot, pupil_power_mw, transmission):
+    """Parseval normalizes the PSF to unit transmitted power. Apply each loss once."""
+    spot["coating_transmission"] = transmission["primary_t"]
+    power = pupil_power_mw * spot["coating_transmission"] * spot["aperture_transmission"]
+    spot["power_transmitted_mw"] = power
+    spot["peak_i_mw_um2"] = power * spot["peak_i_per_trans_um2"]
+    return power
+
+
 def sample_psf(lens, field, wave_um, *, vectorial, rays, grid, image=False):
     """Adapt pupil resolution separately from focal-plane peak refinement."""
     if rays < 16 or grid < rays:
@@ -971,23 +1036,29 @@ def sample_psf(lens, field, wave_um, *, vectorial, rays, grid, image=False):
     history = []
     # Resolve the high-NA exit field even for coarse initial grids.
     minimum = 128 if vectorial else 96
-    for n in (rays, max(minimum, math.ceil(1.5*rays)), max(minimum*3//2, 2*rays)):
+    sizes = [rays, max(minimum, math.ceil(1.5*rays)), max(minimum*3//2, 2*rays)]
+    for n in sizes:
         obj = cls(lens, field=field, wavelength=wave_um, num_rays=n, grid_size=max(grid, 2*n))
         current = _zoom_peak(obj, vectorial=vectorial)
-        history.append({k: current[k] for k in ("pupil_samples", "grid_size", "strehl", "waist_x_um", "waist_y_um", "peak_i_per_trans_um2")})
+        current["aperture_transmission"] = _aperture_transmission(obj)
+        history.append({k: current[k] for k in ("aperture_transmission", "pupil_samples", "grid_size", "strehl", "waist_x_um", "waist_y_um", "peak_i_per_trans_um2")})
         if last is not None:
             ds = abs(last["strehl"]-current["strehl"])
             dw = max(abs(last[k]/current[k]-1) for k in ("waist_x_um", "waist_y_um"))
             di = abs(last["peak_i_per_trans_um2"]/current["peak_i_per_trans_um2"]-1)
+            dt = abs(last["aperture_transmission"]/current["aperture_transmission"]-1)
             stable = (last["strehl"] >= 0.80) == (current["strehl"] >= 0.80)
-            if ds <= 0.005 and dw <= 0.01 and di <= 0.01 and stable:
+            if ds <= 0.005 and dw <= 0.01 and di <= 0.01 and dt <= 0.01 and stable:
                 break
+        # A sharply clipped beam needs more samples at its aperture boundary.
+        if len(history) == 3 and current["aperture_transmission"] < 0.999 and n < 384:
+            sizes.extend(k for k in (256, 384) if k > n)
         last = current
     else:
         stable = False
     if image:
-        current = _zoom_peak(obj, image=True, vectorial=vectorial)
-    current.update(converged=stable, delta_strehl=ds, delta_waist_relative=dw, delta_peak_relative=di, sampling=history)
+        current.update(_zoom_peak(obj, image=True, vectorial=vectorial))
+    current.update(converged=stable, delta_aperture_relative=dt, delta_strehl=ds, delta_waist_relative=dw, delta_peak_relative=di, sampling=history)
     return current
 
 
@@ -1189,26 +1260,30 @@ def analyze_optiland(
     w_eff_um = psf_res["waist_mean_um"] if psf_res is not None else max(airy_um / 1.22, fields_out[0]["rms_um"])
     strehl_eff = psf_res["strehl"] if psf_res is not None else fields_out[0]["strehl_marechal"]
     power = float(design.get("powerMw", 1.5))
-    transmitted = power * meta["pupil"]["clip_transmission"]
+    pupil_power = power * meta["pupil"]["clip_transmission"]
     if psf_res is not None:
         for spot in [psf_res] + ([psf_res["edge"]] if "edge" in psf_res else []):
-            spot["peak_i_mw_um2"] = transmitted * spot["peak_i_per_trans_um2"]
+            scale_psf_power(spot, pupil_power, meta["transmission"])
     if psf_res is not None and w1_nm > 796 and abs(w1_nm-794.98) >= 2.0:
         # Keep the workbench's Rb-87 validity range and legacy summary keys.
-        rb87 = calc_dipole_trap("Rb87", w1_nm, transmitted, psf_res["waist_x_um"],
+        rb87 = calc_dipole_trap("Rb87", w1_nm, psf_res["power_transmitted_mw"], psf_res["waist_x_um"],
                                 psf_res["waist_y_um"], peak_i_mw_um2=psf_res["peak_i_mw_um2"])
         if rb87["valid"]:
             rb87.update(waist_um=w_eff_um, z_rayleigh_um=rb87["zR_um"], gamma_sc=rb87["gamma_sc_s"])
     else:
-        rb87 = od.calc_rb87_trap(w1_nm, power, w_eff_um, strehl_eff)
+        aperture_t = psf_res["aperture_transmission"] if psf_res else _aperture_transmission(wf)
+        transmitted = pupil_power * meta["transmission"]["primary_t"] * aperture_t
+        rb87 = od.calc_rb87_trap(w1_nm, transmitted, w_eff_um, strehl_eff)
 
     return {
         "engine": f"optiland-{optiland_version()}",
+        "source_design": od.snapshot_design(design),
         "name": design.get("name", "ColdAtomOptic"),
         "wave_nm": w1_nm,
         "waves_nm": [w * 1e3 for w in meta["waves_um"]],
         "paraxial": paraxial,
         "pupil": meta["pupil"],
+        "transmission": meta["transmission"],
         "fields": fields_out,
         "zernike_axis_noll": zernike_axis,
         "psf": psf_res,

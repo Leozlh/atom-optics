@@ -1,7 +1,7 @@
 PYTHON ?= $(shell if [ -x .venv/bin/python ]; then echo .venv/bin/python; else echo python3; fi)
 FOCUS_WORKERS ?= 0
 
-.PHONY: help setup-venv sync-catalog bundle serve test test-fast test-py test-js test-array-e2e test-optiland benchmark figures release lint
+.PHONY: help setup-venv sync-catalog bundle serve test test-fast test-py test-js test-e2e test-array-e2e test-optiland benchmark figures release lint
 
 help:
 	@echo "Targets:"
@@ -11,6 +11,7 @@ help:
 	@echo "  make serve          Start local 127.0.0.1 Optiland bridge server on port 8765"
 	@echo "  make test           Run all JS and Python tests"
 	@echo "  make test-fast      Run all JS tests and fast Python tests (-m 'not slow')"
+	@echo "  make test-e2e       Check the editor, report downloads and bridge in Chrome after make release"
 	@echo "  make test-array-e2e Rebuild real reports and check Chrome SVG/CSV downloads and the local bridge"
 	@echo "  make test-optiland  Run Optiland kernel, neutral-atom & Zemax benchmark tests"
 	@echo "  make benchmark      Export Zemax reference .zmx pack & run Optiland vs Builtin check"
@@ -33,6 +34,10 @@ serve: sync-catalog
 
 test-js:
 	node --test tests/test_editor.js tests/test_design.js tests/test_analysis.js tests/test_modules.js
+
+test-e2e:
+	OPTICS_REQUIRE_REPORT=1 node tests/editor_e2e.cjs
+	OPTICS_PYTHON="$(PYTHON)" node tests/array_report_e2e.cjs
 
 test-array-e2e: release
 	OPTICS_PYTHON="$(PYTHON)" node tests/array_report_e2e.cjs

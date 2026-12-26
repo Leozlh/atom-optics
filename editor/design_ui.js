@@ -903,6 +903,12 @@
       if(hasPeak && [arr.power_mw_per_trap,arr.power_mw_per_trap_pupil,arr.pupil?.clip_transmission].every(Number.isFinite)){
         model.textContent+=" · Parseval 峰值 · 每阱入射 "+arr.power_mw_per_trap.toFixed(3)+
           " mW，过瞳 "+arr.power_mw_per_trap_pupil.toFixed(3)+" mW（"+(100*arr.pupil.clip_transmission).toFixed(2)+"%）";
+        if (Number.isFinite(arr.coating_transmission) && Number.isFinite(arr.summary?.power_transmitted_min_mw)) {
+          model.textContent+=" · 镀膜透射 "+(100*arr.coating_transmission).toFixed(2)+
+            "%，计入各面遮挡后最小功率 "+arr.summary.power_transmitted_min_mw.toFixed(3)+" mW";
+        } else {
+          model.textContent+=" · 旧版功率预算未记录镀膜和通光口径损耗，请重算阱深";
+        }
       }
       const ready=sites.every(s=>s.converged);
       summary.push(nx+" × "+ny+" 阵列",ready?sites.filter(s=>s.strehl>=.80).length+"/"+sites.length+" 个光阱达到 0.80":"有位点未收敛");
@@ -1236,21 +1242,21 @@
   }
 
   function renderMetrics(a,ref) {
-    const f=a.fields[0], edge=a.fields.at(-1), rb=a.rb87, at=a.atomTrap;
+    const f=a.fields[0], edge=a.fields.at(-1), at=a.atomTrap;
     const limited=f.strehl>=0.8;
     const fixed=(n,digits=3)=>Number.isFinite(n)?n.toFixed(digits):"—";
     const trapTitle = at ? `${at.label} 阱深 (mK)` : "⁸⁷Rb 阱深 (mK)";
-    const trapVal = at?.valid ? fixed(at.uMk) : (rb.valid ? fixed(rb.uMk) : "—");
+    const trapVal = at?.valid ? fixed(at.uMk) : "—";
     const trapSub = at?.valid
       ? (at.isRedDetuned
-          ? `ωr/ωz ${fixed(at.frKhz,1)}/${fixed(at.fzKhz,1)} kHz · Γ ${fixed(at.gammaSc,1)}/s · 加热 ${fixed(at.heatingUkS,2)} μK/s · ηr ${fixed(at.etaR,2)}`
-          : `${at.note} · Γ ${fixed(at.gammaSc,1)}/s · α ${fixed(at.alphaAu,0)} a.u.`)
-      : (at?.note || rb.note);
-    const trapRef = ref?.atomTrap?.valid ? fixed(ref.atomTrap.uMk) : (ref?.rb87.valid ? fixed(ref.rb87.uMk) : "—");
+          ? `fr/fz ${fixed(at.frKhz,1)}/${fixed(at.fzKhz,1)} kHz · 瑞利散射估算 ${fixed(at.gammaSc,1)}/s · 加热 ${fixed(at.heatingUkS,2)} μK/s · ηr ${fixed(at.etaR,2)}`
+          : `${at.note} · 瑞利散射估算 ${fixed(at.gammaSc,1)}/s · α ${fixed(at.alphaAu,0)} a.u.`)
+      : at?.note;
+    const trapRef = ref?.atomTrap?.valid ? fixed(ref.atomTrap.uMk) : "—";
     const items=[
       ["首视场 Strehl",fixed(f.strehl,4),"OPD RMS "+fixed(f.opdRms)+" λ · PV "+fixed(f.opdPv,2)+" λ",fixed(ref?.fields[0].strehl,4),limited?"kpi-ok":"kpi-bad"],
       ["离焦 (μm)",fixed(a.gauss1.zWaistOffset*1e3,2),a.gauss2?"双色焦移 "+fixed(a.chromaticShiftUm,1)+" μm":"单波长",fixed(ref?.gauss1.zWaistOffset*1e3,2)],
-      ["有效半径 (μm)",fixed(a.wEffUm),"瑞利长度 "+fixed(a.gauss1.zRayleigh*1e3,1)+" μm"+(a.objFill==null?"":" · 瞳填充 "+fixed(a.objFill*100,1)+"%"),fixed(ref?.wEffUm)],
+      ["估算参考半径 (μm)",fixed(a.wEffUm),"瑞利长度 "+fixed(a.gauss1.zRayleigh*1e3,1)+" μm"+(a.objFill==null?"":" · 瞳填充 "+fixed(a.objFill*100,1)+"%"),fixed(ref?.wEffUm)],
       ["点列 RMS (μm)",fixed(f.rmsUm),"艾里半径 "+fixed(f.airyUm)+" μm",fixed(ref?.fields[0].rmsUm)],
       ["末视场 Strehl · "+edge.fieldDeg+"°",fixed(edge.strehl,4),"RMS "+fixed(edge.rmsUm)+" μm",ref?fixed(ref.fields.at(-1).strehl,4)+" · "+ref.fields.at(-1).fieldDeg+"°":"",edge.strehl<0.8?"kpi-bad":""],
       [trapTitle,trapVal,trapSub,trapRef]
@@ -1259,10 +1265,10 @@
       const tr = a.transmission;
       const minT = Math.min(...tr.byWave.map(w => w.totalT));
       const tCls = minT < 0.85 ? "kpi-bad" : (tr.primaryT >= 0.94 ? "kpi-ok" : "");
-      const tNote = `有效功率 ${fixed(tr.effectivePowerMw,3)} mW` +
-        (tr.effectiveTrapUMk > 0 ? ` · 含膜阱深 ${fixed(tr.effectiveTrapUMk,3)} mK` : "") +
+      const tNote = `计入入瞳和口径后 ${fixed(tr.powerTransmittedMw,3)} mW` +
+        (tr.effectiveAtomTrapUMk > 0 ? ` · 含膜阱深 ${fixed(tr.effectiveAtomTrapUMk,3)} mK` : "") +
         (tr.byWave.length > 1 ? " · " + tr.byWave.filter(w => !w.primary).map(w => `${w.nm}nm ${(w.totalT * 100).toFixed(1)}%`).join("/") : "");
-      items.push(["主波长透过率", fixed(tr.primaryT * 100, 2) + "%", tNote, ref?.transmission ? fixed(ref.transmission.primaryT * 100, 2) + "%" : "", tCls]);
+      items.push(["主波长透过率 · 镀膜", fixed(tr.primaryT * 100, 2) + "%", tNote, ref?.transmission ? fixed(ref.transmission.primaryT * 100, 2) + "%" : "", tCls]);
     }
     $("dKpis").innerHTML=items.map(([label,val,note,old,cls])=>
       '<div class="kpi '+(cls||'')+'"><span>'+esc(label)+'</span><strong>'+esc(val)+'</strong>'+
@@ -1576,8 +1582,8 @@
       $("dScanTitle").textContent=curDesign.components[selected].id+" 后间距 · "+scan.length+" 点";
       $("dSample").max=scan.length-1;
       $("dSample").value=scan.findIndex(p=>p.d===selectedGap());
-      $("dMetric").querySelector('[value="depth"]').disabled=!curAnalysis.rb87.valid;
-      if ($("dMetric").value==="depth" && !curAnalysis.rb87.valid) $("dMetric").value="strehl";
+      $("dMetric").querySelector('[value="depth"]').disabled=!curAnalysis.rb87Effective.valid;
+      if ($("dMetric").value==="depth" && !curAnalysis.rb87Effective.valid) $("dMetric").value="strehl";
       $("dScanPanel").hidden=false;
       optionalView("scan",true);
       plotScan();
@@ -1853,10 +1859,10 @@
         ["首视场 Strehl",a.fields[0].strehl,b.fields[0].strehl,5,"max"],
         ...(a.fields.length>1?[["末视场 Strehl",a.fields.at(-1).strehl,b.fields.at(-1).strehl,5,"max"]]:[]),
         ["离焦 (μm)",a.gauss1.zWaistOffset*1000,b.gauss1.zWaistOffset*1000,3,"zero"],
-        ["有效半径 (μm)",a.wEffUm,b.wEffUm,4],
+        ["估算参考半径 (μm)",a.wEffUm,b.wEffUm,4],
         ["点列 RMS (μm)",a.fields[0].rmsUm,b.fields[0].rmsUm,4,"min"]
       ];
-      if (a.rb87.valid && b.rb87.valid) metrics.push(["阱深 (mK)",a.rb87.uMk,b.rb87.uMk,4]);
+      if (a.rb87Effective.valid && b.rb87Effective.valid) metrics.push(["阱深 (mK)",a.rb87Effective.uMk,b.rb87Effective.uMk,4]);
       const changed=list.some(([,p,q])=>p!==q);
       $("dPropMetrics").innerHTML=comparisonTable(metrics);
       const worse=$("dPropMetrics").querySelectorAll('[data-change="worse"]').length;
@@ -1970,7 +1976,7 @@
       const psf=D.computePSF(curDesign,curAnalysis);
       const pupilLabel=curAnalysis.aperture.apodization==="uniform"?"均匀入瞳":"高斯加权瞳面";
       box.textContent="首视场 · 65 × 65 "+pupilLabel+"，512 × 512 FFT · 水平 1/e² 半径 "+psf.waistUm.toFixed(3)+" μm · 峰值 Strehl "+psf.strehl.toFixed(4)+
-        (psf.rb87.valid?" · 估算阱深 "+psf.rb87.uMk.toFixed(3)+" mK":"")+"。标量近似，未计入偏振和矢量聚焦。";
+        (psf.atomTrap.valid?" · 估算阱深 "+psf.atomTrap.uMk.toFixed(3)+" mK":"")+"。标量近似，未计入偏振和矢量聚焦。";
     }catch(error){box.textContent=error.message}
     box.scrollIntoView({block:"nearest"});
   };
@@ -2070,7 +2076,7 @@
       SURFACE:   { id, kind: "SURFACE",   surfType: "STANDARD", label: "自定义表面", R: 50, d: 5, glass: "N-BK7", ca: 12.7, conic: 0, asphere: [], varD: false },
       PLATE:     { id, kind: "PLATE",     part: "DMLP805",     label: "新增二向色/PBS", d: 40, varD: false },
       WINDOW:    { id, kind: "WINDOW",    part: "WIN-FS-4mm",  label: "新增石英窗",     t: 4.0, g: "F_SILICA", ca: 16, d: 10, varD: true },
-      REAL_OBJECTIVE: { id, kind, part: "OBJ-OPEN-NA047-F26", label: "NA 0.47 开源多片物镜", d: 10, varD: false },
+      REAL_OBJECTIVE: { id, kind, part: "OBJ-OPEN-NA047-F26", label: "NA 0.46 开源多片物镜", d: 10, varD: false },
       OBJECTIVE: { id: "OL", kind: "OBJECTIVE", part: "OBJ-NA055-F20", label: "新增高NA物镜", compThickness: 4.0, d: 10, varD: false },
     };
     const fresh=defaults[kind] || defaults.DOUBLET;

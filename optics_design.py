@@ -18,6 +18,8 @@ from typing import Any
 import numpy as np
 from scipy.optimize import least_squares
 
+from optics_trap import calc_dipole_trap
+
 ROOT = Path(__file__).resolve().parent
 EDITOR = ROOT / "editor"
 OUT_DIR = ROOT / "build" / "design"
@@ -152,13 +154,14 @@ def expand_surfaces(design: dict[str, Any], *, normalize_stop: bool = True) -> l
                 g_val = "AIR" if is_last_sub else gap.get("glass", "AIR")
                 asph_val = [(-1 if rev else 1) * float(v) for v in ss.get("asphere", [])]
                 st = ss.get("surfType", "EVENASPH" if asph_val else "STANDARD")
-                is_sub_stop = bool(ss.get("isStop", False)) or (bool(c.get("isStop", False)) and si == 0)
+                is_sub_stop = bool(ss.get("isStop", False)) or (bool(c.get("isStop", False)) and si == int(c.get("stopSubIndex", 0)))
                 surfs.append({
                     "ci": ci, "id": f"{cid}_{si+1}",
                     "label": ss.get("label", f"{label} S{si+1}"),
                     "surfType": st, "R": r_val, "d": d_val, "glass": g_val,
                     "ca": float(ss.get("ca", ca)), "z": z,
                     "conic": float(ss.get("conic", 0.0)), "asphere": asph_val,
+                    **{key: ss[key] for key in ("coating", "coatingR") if key in ss},
                     **({"isStop": True} if is_sub_stop else {}),
                     "part": c.get("part", ""), **(pert_s1 if si == 0 else pert),
                 })
@@ -621,48 +624,18 @@ def _trace_rays_3d(surfs: list[dict[str, Any]], wave_nm: float,
     }
 
 
-def calc_rb87_trap(wave_nm: float, power_mw: float, waist_um: float, strehl: float = 1.0) -> dict[str, Any]:
-    """Approximate Rb-87 5S1/2 optical dipole trap potential, frequencies & scattering rate."""
-    c = 2.99792458e8
-    hbar = 1.054571817e-34
-    kB = 1.380649e-23
-    eps0 = 8.8541878128e-12
-    m_rb = 86.90918 * 1.6605390666e-27
-    a0 = 5.29177210903e-11
-    Eh = 4.3597447222071e-18
-    e_q = 1.602176634e-19
-    au_alpha = e_q ** 2 * a0 ** 2 / Eh
-
+def calc_rb87_trap(wave_nm: float, power_mw: float, waist_um: float, strehl: float = 1.0, *,
+                   peak_i_mw_um2: float | None = None) -> dict[str, Any]:
+    """Compatibility readout, restricted to red-detuned Rb trapping."""
     if abs(wave_nm - 780.24) < 2.0 or abs(wave_nm - 794.98) < 2.0:
         return {"valid": False, "note": "波长接近 Rb-87 共振线（荧光/冷却用，非偶极阱）"}
-    w = 2 * math.pi * c / (wave_nm * 1e-9)
-    w1, G1 = 2 * math.pi * c / 794.979e-9, 2 * math.pi * 5.750e6
-    w2, G2 = 2 * math.pi * c / 780.241e-9, 2 * math.pi * 6.065e6
-    d1 = (1.0 * G1 / w1 ** 3) * (1 / (w1 - w) + 1 / (w1 + w))
-    d2 = (2.0 * G2 / w2 ** 3) * (1 / (w2 - w) + 1 / (w2 + w))
-    coeff = (math.pi * c * c / 2) * (d1 + d2) + (9.0 * au_alpha) / (2 * eps0 * c)
-    alpha_au = (2 * eps0 * c * coeff) / au_alpha
-    P = max(0.0, power_mw) * 1e-3
     if not waist_um > 0:
         raise ValueError("束腰须为正数")
-    w0 = waist_um * 1e-6
-    zR = math.pi * w0 * w0 / (wave_nm * 1e-9)
-    I0 = max(0.0, min(1.0, strehl)) * 2 * P / (math.pi * w0 * w0)
-    U_J = abs(coeff * I0)
-    sc1 = (1.0 * G1 ** 2 / w1 ** 3) * ((w / w1) ** 3) * ((1 / (w1 - w) + 1 / (w1 + w)) ** 2)
-    sc2 = (2.0 * G2 ** 2 / w2 ** 3) * ((w / w2) ** 3) * ((1 / (w2 - w) + 1 / (w2 + w)) ** 2)
-    gamma_sc = (math.pi * c * c * I0 / (2 * hbar)) * (sc1 + sc2)
-    return {
-        "valid": wave_nm > 796.0,
-        "alpha_au": alpha_au,
-        "waist_um": waist_um,
-        "z_rayleigh_um": zR * 1e6,
-        "u_mk": U_J / kB * 1e3,
-        "u_mhz": U_J / (2 * math.pi * hbar) * 1e-6,
-        "fr_khz": math.sqrt(4 * U_J / (m_rb * w0 * w0)) / (2 * math.pi) * 1e-3,
-        "fz_khz": math.sqrt(2 * U_J / (m_rb * zR * zR)) / (2 * math.pi) * 1e-3,
-        "gamma_sc": gamma_sc,
-    }
+    trap = calc_dipole_trap("Rb87", wave_nm, power_mw, waist_um, strehl=strehl, peak_i_mw_um2=peak_i_mw_um2)
+    if trap["valid"]:
+        trap.update(valid=wave_nm > 796 and trap["is_red_detuned"], waist_um=waist_um,
+                    z_rayleigh_um=trap["zR_um"], gamma_sc=trap["gamma_sc_s"])
+    return trap
 
 
 def pupil_reference(surfs, wave_nm, chief):
@@ -981,10 +954,10 @@ def compute_pop_psf(surfs: list[dict[str, Any]], wave_nm: float, w0_mm: float,
     r_grid = np.hypot(vdx + px * (1.0 - vcx), vdy + py * (1.0 - vcy)) * r_pupil
     inside_ok = np.zeros((n_grid, n_grid), dtype=bool)
     inside_ok[mask] = valid
-    if apodization == "uniform":
-        amp[inside_ok] = 1.0
-    else:
-        amp[inside_ok] = np.exp(-(r_grid[inside_ok] / max(1e-3, w0_mm)) ** 2)
+    incident = np.ones_like(px) if apodization == "uniform" else np.exp(-(r_grid / w0_mm)**2)
+    amp[inside_ok] = incident[inside_ok]
+    pupil_energy = float(np.sum(amp**2))
+    aperture_t = pupil_energy / float(np.sum(incident[mask]**2))
 
     phase = np.zeros((n_grid, n_grid), dtype=float)
     phase[inside_ok] = 2.0 * math.pi * np.nan_to_num(opd_map[inside_ok])
@@ -1001,7 +974,11 @@ def compute_pop_psf(surfs: list[dict[str, Any]], wave_nm: float, w0_mm: float,
 
     # linspace includes both pupil edges, giving n_grid - 1 intervals.
     lam_um = wave_nm * 1e-3
-    du_um = lam_um * (n_grid - 1) / (2.0 * max(1e-4, na_eff) * pad)
+    # Clipping already narrows the sampled pupil. Extrapolate from the last
+    # surviving radius to maintain the Fourier scale of the full grid.
+    rho = float(np.max(np.hypot(px[inside_ok], py[inside_ok])))
+    na_grid = na_eff / max(rho, 1e-9)
+    du_um = lam_um * (n_grid - 1) / (2.0 * max(1e-4, na_grid) * pad)
     axis_um = (np.arange(pad) - pad // 2) * du_um
 
     # Extract 1/e^2 waist from central horizontal slice of PSF.
@@ -1025,9 +1002,21 @@ def compute_pop_psf(surfs: list[dict[str, Any]], wave_nm: float, w0_mm: float,
         "axis_um": axis_um,
         "du_um": du_um,
         "strehl_pop": strehl_pop,
+        "aperture_transmission": aperture_t,
+        "peak_i_per_trans_um2": float(np.max(psf_aberr)) / (pad**2 * pupil_energy * du_um**2),
         "waist_pop_um": waist_pop_um,
         "na_eff": na_eff,
     }
+
+
+def _ring_transmission(clipped, factor):
+    """Approximate clipped power on the quick model's five concentric zones."""
+    if not np.any(clipped):
+        return 1.0
+    boundaries = np.array([0., .15, .45, .71, .89, 1.])**2
+    weights = np.diff(boundaries) if factor == 0 else -np.diff(np.exp(-2*factor*boundaries))
+    counts = np.array([1, 6, 12, 18, 24])
+    return float(np.average(~clipped, weights=np.repeat(weights/counts, counts)))
 
 
 def _pupil_coordinates() -> tuple[np.ndarray, np.ndarray]:
@@ -1182,15 +1171,27 @@ def _analyze(design: dict[str, Any], with_pop: bool = True, with_poly: bool = Fa
         vcx=f0_def["vcx"], vcy=f0_def["vcy"],
     ) if with_pop else None
     w_eff_um = pop["waist_pop_um"] if pop else max(g1["w_at_image"] * 1e3, 0.42 * (wave * 1e-3) / field_results[0]["na_eff"])
+    aperture_t = pop["aperture_transmission"] if pop else _ring_transmission(field_results[0]["clipped"], ap["apod_factor"])
+    efl_mm = paraxial_efl_general(surfs, wave)
+    na_grid = r_pupil / abs(efl_mm) if efl_mm else 0.
+    # The peak-equivalent radius excludes defocus, already accounted for in Strehl.
+    if (not pop and 0 < na_grid <= 1 and aperture_t > 0
+            and any(c.get("kind") == "REAL_OBJECTIVE" for c in design["components"])):
+        g = ap["apod_factor"]
+        q = (2*math.tanh(g/2)/g if g else 1.) * _ring_transmission(field_results[0]["clipped"], g/2)**2 / aperture_t
+        w_eff_um = math.sqrt(2/q) * wave * 1e-3 / (math.pi * na_grid)
     strehl_eff = pop["strehl_pop"] if pop else field_results[0]["strehl"]
     rb87 = calc_rb87_trap(wave, float(design.get("powerMw", 1.5)), w_eff_um, strehl_eff)
     transmission = compute_transmission(design, surfs, w_info)
-    rb87_coated = calc_rb87_trap(wave, transmission["effective_power_mw"], w_eff_um, strehl_eff)
-    transmission["effective_trap_u_mk"] = rb87_coated["u_mk"] if rb87_coated.get("valid") else 0.0
+    # Keep the unattenuated rb87 estimate and coating-only power for existing API callers.
+    transmitted = transmission["effective_power_mw"] * ap["clip_transmission"] * aperture_t
+    peak = pop["peak_i_per_trans_um2"] * transmitted if pop else None
+    rb87_effective = calc_rb87_trap(wave, transmitted, w_eff_um, strehl_eff, peak_i_mw_um2=peak)
+    transmission.update(aperture_transmission=aperture_t, power_transmitted_mw=transmitted,
+                        effective_trap_u_mk=rb87_effective.get("u_mk", 0.) if rb87_effective.get("valid") else 0.)
     d_chr_um = float((g2["z_waist_offset"] - g1["z_waist_offset"]) * 1e3) if g2 else 0.0
 
     # Zemax-aligned system, chromatic, polychromatic & geometry metrics.
-    efl_mm = paraxial_efl_general(surfs, wave)
     bfl_mm = paraxial_bfl(surfs, wave)
     wave_list = w_info["list"]
     edge_idx = max(range(len(field_defs)), key=lambda idx: math.hypot(field_defs[idx]["x"], field_defs[idx]["y"]))
@@ -1277,7 +1278,7 @@ def _analyze(design: dict[str, Any], with_pop: bool = True, with_poly: bool = Fa
         "min_glass_edge_mm": geom["min_glass_edge_mm"],
         "w_eff_um": w_eff_um,
         "strehl_eff": strehl_eff, "d_chr_um": d_chr_um, "rb87": rb87,
-        "transmission": transmission,
+        "transmission": transmission, "rb87_effective": rb87_effective,
     }
 
 
@@ -1319,28 +1320,26 @@ def tolerance_monte_carlo(design: dict[str, Any], n_trials: int = 50, seed: int 
                           d_tol_mm: float = 0.25, decenter_mm: float = 0.15,
                           tilt_deg: float = 0.10, win_tol_mm: float = 0.08) -> dict[str, Any]:
     """Monte Carlo tolerance study for laboratory assembly errors."""
+    from optics_tolerance import apply_compensators, default_compensators
+
+    focus = default_compensators(design)[:1] if any((d_tol_mm, decenter_mm, tilt_deg, win_tol_mm)) else []
     rng = np.random.default_rng(seed)
     strehls, rms_vals = [], []
     for _ in range(n_trials):
         trial = copy.deepcopy(design)
         comps = trial.get("components", [])
-        for ci, c in enumerate(comps[:-1]):
-            kind = c.get("kind", "")
-            if kind in ("DOUBLET", "SINGLET", "OBJECTIVE", "WINDOW", "PLATE"):
-                c["d"] = max(0.5, float(c.get("d", 0.0)) + float(rng.uniform(-d_tol_mm, d_tol_mm)))
-                c["decenterX"] = float(rng.uniform(-decenter_mm, decenter_mm))
-                c["decenterY"] = float(rng.uniform(-decenter_mm, decenter_mm))
-                c["tiltXDeg"] = float(rng.uniform(-tilt_deg, tilt_deg))
-                c["tiltYDeg"] = float(rng.uniform(-tilt_deg, tilt_deg))
+        for c in comps[:-1]:
+            kind = resolve_part(c).get("kind", "")
+            if kind in ("DOUBLET", "SINGLET", "OBJECTIVE", "REAL_OBJECTIVE", "WINDOW", "PLATE"):
+                c["d"] = max(0.0, float(c.get("d", 0.0)) + float(rng.uniform(-d_tol_mm, d_tol_mm)))
+                c["decenterX"] = float(c.get("decenterX", 0)) + float(rng.uniform(-decenter_mm, decenter_mm))
+                c["decenterY"] = float(c.get("decenterY", 0)) + float(rng.uniform(-decenter_mm, decenter_mm))
+                c["tiltXDeg"] = float(c.get("tiltXDeg", 0)) + float(rng.uniform(-tilt_deg, tilt_deg))
+                c["tiltYDeg"] = float(c.get("tiltYDeg", 0)) + float(rng.uniform(-tilt_deg, tilt_deg))
             if kind == "WINDOW":
                 base_t = float(resolve_part(c).get("t", 4.0))
                 c["t"] = max(0.5, base_t + float(rng.uniform(-win_tol_mm, win_tol_mm)))
-        # Allow refocus compensator on last air gap (standard Zemax COMP behavior!).
-        res = analyze(trial, with_pop=False)
-        dz_comp = res["gauss1"]["z_waist_offset"]
-        if len(comps) >= 2 and abs(dz_comp) < 5.0:
-            comps[-2]["d"] = max(0.5, float(comps[-2].get("d", 0.0)) + dz_comp)
-            res = analyze(trial, with_pop=False)
+        res, _ = apply_compensators(trial, focus, fast=True)
         strehls.append(res["fields"][0]["strehl"])
         rms_vals.append(res["fields"][0]["rms_um"])
     s_arr = np.array(strehls)
@@ -1515,7 +1514,7 @@ def render_report(design: dict[str, Any], analysis: dict[str, Any],
         sel = np.abs(ax_u) <= span
         sub = pop["psf"][np.ix_(sel, sel)]
         ax_psf.imshow(sub, origin="lower", extent=[-span, span, -span, span], cmap="inferno", interpolation="bilinear")
-        rb = analysis["rb87"]
+        rb = analysis["rb87_effective"]
         subtitle = (f"w_FFT={pop['waist_pop_um']:.2f} μm · U0={rb['u_mk']:.2f} mK · fr={rb['fr_khz']:.0f} kHz"
                     if rb.get("valid") else f"w_FFT={pop['waist_pop_um']:.2f} μm · Strehl={pop['strehl_pop']:.3f}")
         ax_psf.set_title(f"(e) Scalar PSF\n{subtitle}", fontsize=9.2, loc="left")
@@ -1712,6 +1711,8 @@ def main():
               f"轴上 Strehl({ol['psf']['mode']}, {ol['psf']['polarization']})={ol['strehl_eff']:.4f}")
         print(f"  焦斑: wx={ol['psf']['waist_x_um']:.3f} μm, wy={ol['psf']['waist_y_um']:.3f} μm (椭圆率 {ol['psf']['ellipticity']:.4f}) | "
               f"色焦移={ol['chromatic']['axial_shift_um']:.2f} μm | 边缘横向色差={ol['chromatic']['lateral_color_um']:.3f} μm")
+        print(f"  轴上功率 {ol['psf']['power_transmitted_mw']:.4f} mW | 过瞳 {ol['pupil']['clip_transmission']:.2%}"
+              f" | 通光口径 {ol['psf']['aperture_transmission']:.2%} | 镀膜 {ol['transmission']['primary_t']:.2%}")
         for note in ol["notes"]:
             print("提示", note, file=sys.stderr)
         if args.ghosts and ol["ghosts"] is not None:
@@ -1829,10 +1830,10 @@ def main():
           f"色焦移: {analysis['d_chr_um']:.1f} μm")
     print(f"  {_field_label(f0['field_x_deg'], f0['field_y_deg'])}: RMS={f0['rms_um']:.3f} μm (Airy={f0['airy_um']:.2f} μm) | "
           f"OPD_RMS={f0['opd_rms']:.3f} λ | Strehl({method})={analysis['strehl_eff']:.3f}")
-    if analysis["rb87"].get("valid"):
-        rb = analysis["rb87"]
+    if analysis["rb87_effective"].get("valid"):
+        rb = analysis["rb87_effective"]
         print(f"  Rb-87 光镊: U0={rb['u_mk']:.2f} mK ({rb['u_mhz']:.1f} MHz) | "
-              f"fr={rb['fr_khz']:.1f} kHz | fz={rb['fz_khz']:.1f} kHz | Γ_sc={rb['gamma_sc']:.1f} s^-1")
+              f"fr={rb['fr_khz']:.1f} kHz | fz={rb['fz_khz']:.1f} kHz | Γ_Rayleigh≈{rb['gamma_sc']:.1f} s^-1")
 
     tol = None
     if args.tolerance > 0:

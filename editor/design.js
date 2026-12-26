@@ -122,7 +122,8 @@ const OpticsDesign = (() => {
             surfType:face.surfType || (asphere.length?"EVENASPH":"STANDARD"),
             R:sign*Number(face.R ?? 0), d, glass:last?"AIR":gap.glass || "AIR",
             ca:Number(face.ca ?? ca), conic:Number(face.conic ?? 0), asphere, z,
-            isStop: Boolean(face.isStop) || (Boolean(c.isStop) && j === 0),
+            isStop: Boolean(face.isStop) || (Boolean(c.isStop) && j === Number(c.stopSubIndex ?? 0)),
+            coating:face.coating, coatingR:face.coatingR,
             part:c.part || "", ...(j===0?pertS1:pertElem)});
           z += d;
         }
@@ -858,17 +859,20 @@ const OpticsDesign = (() => {
     const uniform=aperture?.apodization==="uniform";
     const grid=65,n=512,mid=n/2;
     const re=new Float64Array(n*n),im=new Float64Array(n*n);
-    let sum=0,na=0;
+    let sum=0,na=0,rho=0,energy=0,incident=0;
     for(let j=0;j<grid;j++)for(let i=0;i<grid;i++){
       const u=2*i/(grid-1)-1,v=2*j/(grid-1)-1;
       if(u*u+v*v>1)continue;
       const pxV=vdx+u*(1-vcx), pyV=vdy+v*(1-vcy);
       const x=pxV*rPupil,y=pyV*rPupil;
       const ray=traceRay3D(surfs,waveNm,x+xcIn,y+ycIn,L0,M0,N0);
+      const amp=uniform ? 1 : Math.exp(-(x*x+y*y)/(w0*w0));
+      incident+=amp*amp;
       if(ray.clipped)continue;
+      energy+=amp*amp;
+      rho=Math.max(rho,Math.hypot(u,v));
       na=Math.max(na,Math.hypot(ray.L-chief.L,ray.M-chief.M));
       const phase=2*Math.PI*wavefrontMm(ray,chief,radius)/(waveNm*1e-6);
-      const amp=uniform ? 1 : Math.exp(-(x*x+y*y)/(w0*w0));
       sum+=amp;
       re[j*n+i]=amp*Math.cos(phase);
       im[j*n+i]=amp*Math.sin(phase);
@@ -885,24 +889,43 @@ const OpticsDesign = (() => {
       const p=intensity(x,y);
       if(p>peak){peak=p;cx=x;cy=y}
     }
-    const strehl=peak/(sum*sum),duUm=waveNm*1e-3*(grid-1)/(2*Math.max(1e-4,na)*n);
+    const strehl=peak/(sum*sum),duUm=waveNm*1e-3*(grid-1)/(2*Math.max(1e-4,na/Math.max(rho,1e-9))*n);
     const target=Math.exp(-2);
     let prev=1;
     for(let i=1;cx+i<n;i++){
       const val=intensity(cx+i,cy)/peak;
       if(val<=target){
         const waistUm=(i-1+(prev-target)/(prev-val))*duUm;
-        return {waistUm,strehl,duUm,rb87:calcRb87Trap(waveNm,Number(design.powerMw??1.5),waistUm,strehl)};
+        const apertureTransmission = energy/incident;
+        const powerTransmittedMw = analysis.transmission.effectivePowerMw * aperture.clipTransmission * apertureTransmission;
+        const peakIMwUm2 = powerTransmittedMw * peak / (n*n*energy*duUm*duUm);
+        return {waistUm,strehl,duUm,apertureTransmission,powerTransmittedMw,peakIMwUm2,
+          rb87:calcRb87Trap(waveNm,Number(design.powerMw??1.5),waistUm,strehl),
+          atomTrap:calcDipoleTrap(design.species||"Rb87",waveNm,powerTransmittedMw,waistUm,waistUm,1,peakIMwUm2)};
       }
       prev=val;
     }
     throw Error("采样范围内未找到 1/e² 半径，请检查聚焦与采样范围");
   }
 
+  // Integrate the same five annular zones as optics_design._ring_transmission.
+  function ringTransmission(field, factor) {
+    if (!field.clippedCount) return 1;
+    const edges=[0,.15,.45,.71,.89,1];
+    let total=0, kept=0, i=0;
+    for(const [j,count] of [1,6,12,18,24].entries()){
+      const a=edges[j]**2,b=edges[j+1]**2;
+      const weight=factor ? Math.exp(-2*factor*a)-Math.exp(-2*factor*b) : b-a;
+      total+=weight;
+      for(let k=0;k<count;k++) if(!field.hits[i++].clipped) kept+=weight/count;
+    }
+    return kept/total;
+  }
+
   function analyze(design) {
     return withCustomGlasses(design?.customGlasses, () => _analyze(design));
   }
-  function _analyze(design) {
+  function _analyze(design, firstFieldOnly = false) {
     const surfs = expandSurfaces(design);
     if (surfs.length<2 || !surfs.at(-1).isImage) throw Error("设计须含光学元件并以 IMAGE 像面结束");
     const wavelengths = resolveWavelengths(design);
@@ -1003,6 +1026,10 @@ const OpticsDesign = (() => {
       };
     };
 
+    if (firstFieldOnly) {
+      const f = fieldDefs[0];
+      return { fields: [traceBundle(wave, f.x, f.y, f.weight, f)] };
+    }
     const fields = fieldDefs.map(f => traceBundle(wave, f.x, f.y, f.weight, f));
     const onAxisPrimary = fields.find(f => Math.abs(f.fieldXDeg) <= 1e-9 && Math.abs(f.fieldYDeg) <= 1e-9);
     const waveAnalysis = wavelengths.list.map(w => {
@@ -1109,17 +1136,29 @@ const OpticsDesign = (() => {
     const objFill = objSurf ? objSurf.w / objSurf.ca : null;
     const wGaussUm = gauss1.wAtImage * 1e3;
     const wAiryEquivUm = onAxis ? (0.42 * (wave * 1e-3)) / Math.max(1e-4, onAxis.naEff) : 0;
-    const wEffUm = Math.max(wGaussUm, wAiryEquivUm);
+    let wEffUm = Math.max(wGaussUm, wAiryEquivUm);
+    const apertureT = ringTransmission(onAxis, aperture.apodFactor);
+    // For a real objective, defocus is already in Strehl. Use the coherent
+    // pupil area <A>²/<A²> for the unaberrated peak-equivalent radius.
+    const naGrid = rPupil / Math.abs(eflMm);
+    if (design.components.some(c => c.kind === "REAL_OBJECTIVE") && naGrid > 0 && naGrid <= 1 && apertureT > 0) {
+      const g = aperture.apodFactor;
+      const q = (g ? 2*Math.tanh(g/2)/g : 1) * ringTransmission(onAxis, g/2)**2 / apertureT;
+      wEffUm = Math.sqrt(2/q) * wave * 1e-3 / (Math.PI * naGrid);
+    }
     const chromaticShiftUm = gauss2 ? (gauss2.zWaistOffset - gauss1.zWaistOffset) * 1e3 : 0;
 
     // Multi-species dipole trap metrics + coating transmission budget (keeping rb87 untouched).
     const rb87 = calcRb87Trap(wave, Number(design.powerMw ?? 1.5), wEffUm, onAxis ? onAxis.strehl : 1.0);
-    const atomTrap = calcDipoleTrap(design.species || "Rb87", wave, Number(design.powerMw ?? 1.5), wEffUm, wEffUm, onAxis ? onAxis.strehl : 1.0);
     const transmission = computeTransmission(design, surfs, wavelengths);
-    const rb87Coated = calcRb87Trap(wave, transmission.effectivePowerMw, wEffUm, onAxis ? onAxis.strehl : 1.0);
-    transmission.effectiveTrapUMk = rb87Coated.valid ? rb87Coated.uMk : 0;
-    const atomCoated = calcDipoleTrap(design.species || "Rb87", wave, transmission.effectivePowerMw, wEffUm, wEffUm, onAxis ? onAxis.strehl : 1.0);
-    transmission.effectiveAtomTrapUMk = atomCoated.valid && atomCoated.isRedDetuned ? atomCoated.uMk : 0;
+    transmission.apertureTransmission = apertureT;
+    const power = transmission.effectivePowerMw * aperture.clipTransmission * transmission.apertureTransmission;
+    transmission.powerTransmittedMw = power;
+    const rb87Effective = calcRb87Trap(wave, power, wEffUm, onAxis.strehl);
+    transmission.effectiveTrapUMk = rb87Effective.valid ? rb87Effective.uMk : 0;
+    const atomTrap = calcDipoleTrap(design.species || "Rb87", wave, power, wEffUm, wEffUm, onAxis.strehl);
+    transmission.effectiveAtomTrapUMk = atomTrap.valid && atomTrap.isRedDetuned ? atomTrap.uMk : 0;
+
 
     // Actionable engineering warnings.
     const issues = (design.importWarnings || []).map(message => ({message}));
@@ -1163,7 +1202,7 @@ const OpticsDesign = (() => {
       rPupil, aperture, wavelengths, fieldDefs, waveAnalysis, eflMm, bflMm,
       axclUm, paraxialAxclUm, laclUm, telecentricDeg, polyRmsUm, polyOpdRms,
       minAirMm: geom.minAirMm, minGlassCenterMm: geom.minGlassCenterMm, minGlassEdgeMm: geom.minGlassEdgeMm,
-      objFill, wGaussUm, wEffUm, chromaticShiftUm, rb87, atomTrap, transmission, warnings, issues,
+      objFill, wGaussUm, wEffUm, chromaticShiftUm, rb87, rb87Effective, atomTrap, transmission, warnings, issues,
     };
   }
 
@@ -1189,7 +1228,7 @@ const OpticsDesign = (() => {
         const a = analyze(trial);
         rows.push({d, worst:Math.min(...a.fields.map(f=>f.strehl)), maxRms:Math.max(...a.fields.map(f=>f.rmsUm)),
           strehl:a.fields[0].strehl, waist:a.wEffUm, defocus:a.gauss1.zWaistOffset*1000,
-          rms:a.fields[0].rmsUm, depth:a.rb87.valid ? a.rb87.uMk : null,
+          rms:a.fields[0].rmsUm, depth:a.rb87Effective.valid ? a.rb87Effective.uMk : null,
           clipped:a.fields.reduce((sum,f)=>sum+f.clippedCount,0)});
       } catch (error) {
         rows.push({d, error:error.message});
@@ -1248,7 +1287,7 @@ const OpticsDesign = (() => {
     if (a.strehl_reference!==expectedRef || a.intensity_model!=="parseval" ||
         !["H","V","RCP","LCP","unpolarized"].includes(a.polarization) ||
         !["Rb87","Cs133","Sr88","Yb171"].includes(a.species) ||
-        !Number.isFinite(a.wave_nm) || a.wave_nm<=0 || Math.abs(a.wave_nm-Number(design.wave))>1e-6 ||
+        !Number.isFinite(a.wave_nm) || a.wave_nm<=0 || Math.abs(a.wave_nm-resolveWavelengths(design).primaryNm)>1e-6 ||
         !Number.isFinite(a.power_mw_per_trap) || Math.abs(a.power_mw_per_trap-Number(design.powerMw))>1e-12 ||
         !Array.isArray(scan.waves_nm) || !scan.waves_nm.length || scan.waves_nm.length>8 ||
         !scan.waves_nm.every(w=>Number.isFinite(w)&&w>=150&&w<=20000) ||
@@ -1264,6 +1303,8 @@ const OpticsDesign = (() => {
           return null;
     try {
       if(focusKey(scan.source_design)!==focusKey(report.design)) return null;
+      if(a.source_design && (focusKey(a.source_design)!==focusKey(report.design) ||
+         a.source_design.components.at(-2).d!==report.design.components.at(-2).d)) return null;
     } catch { return null; }
     const extraWaves=wavesNm.slice(1).map(w=>({waveNm:w,key:focusWaveKey(w),label:formatFocusWave(w)+" nm"}));
     const origin=report.design.components.at(-2).d, rows=[];
@@ -1462,7 +1503,7 @@ const OpticsDesign = (() => {
     const clean = value=>String(value??"").replace(/[\r\n#]+/g," ").trim();
     const comments = [
       "# "+clean(design.name)+" · 示意间距 · 总长 "+res.gauss1.totalLength.toFixed(1)+" mm",
-      "# 快速估计 w = "+res.wEffUm.toFixed(3)+" μm"+(res.rb87.valid?" · U = "+res.rb87.uMk.toFixed(3)+" mK":""),
+      "# 快速估计 w = "+res.wEffUm.toFixed(3)+" μm"+(res.rb87Effective.valid?" · U = "+res.rb87Effective.uMk.toFixed(3)+" mK":""),
     ];
     if (res.gauss2) comments.push("# "+second+" nm 对 "+wave+" nm 轴向焦移 "+res.chromaticShiftUm.toFixed(2)+" μm");
     if (split) comments.push("# 末端按计算焦移方向分开，间距不按比例；共用中继焦点为示意。");
@@ -1564,8 +1605,12 @@ const OpticsDesign = (() => {
     if (!design || !report) return;
     if (report.design && stableJson(snapshotDesign(report.design)) !== stableJson(snapshotDesign(design)))
       throw Error("报告与当前处方不匹配，请重新计算阵列");
+    for (const source of [report.analysis?.source_design,report.array?.source_design,report.array?.focus_scan?.source_design]) {
+      if (source && (focusKey(source)!==focusKey(design) || source.components.at(-2).d!==design.components.at(-2).d))
+        throw Error("报告来源与当前处方不匹配，请重新计算阵列");
+    }
     for (const wave of [report.analysis?.wave_nm, report.array?.wave_nm]) {
-      if (wave !== undefined && (!Number.isFinite(wave) || Math.abs(wave - Number(design.wave)) > 1e-6))
+      if (wave !== undefined && (!Number.isFinite(wave) || Math.abs(wave - resolveWavelengths(design).primaryNm) > 1e-6))
         throw Error("报告波长与当前处方不匹配");
     }
   }
@@ -1655,9 +1700,9 @@ const OpticsDesign = (() => {
     if (Number.isFinite(res.wEffUm)) items.push(`w₀ = ${res.wEffUm.toFixed(2)} μm`);
     const s0 = res.fields?.[0]?.strehl;
     if (Number.isFinite(s0)) items.push(`Strehl = ${s0.toFixed(3)}`);
-    const trap = res.trap || res.rb87;
+    const trap = res.trap || res.atomTrap;
     if (trap?.valid) {
-      const sp = ATOM_SPECIES[design.species || "Rb87"]?.symbol || "87Rb";
+      const sp = trap.label || "87Rb";
       items.push(`${sp} U = ${trap.uMk.toFixed(2)} mK (f_r = ${trap.frKhz.toFixed(1)} kHz)`);
     }
     return items;
@@ -1829,7 +1874,7 @@ const OpticsDesign = (() => {
       `# ${design.name} — 装调与 BOM 清单`,
       `- 主波长：${design.wave} nm` + (design.wave2 ? `，对比波长：${design.wave2} nm` : "") + `，轴向长度：${res.gauss1.totalLength.toFixed(2)} mm`,
       `- 像面等效束腰：${res.wEffUm.toFixed(2)} μm，轴上 Strehl：${res.fields[0].strehl.toFixed(3)}` +
-        (res.rb87.valid ? `，Rb-87 阱深：${res.rb87.uMk.toFixed(2)} mK (${res.rb87.frKhz.toFixed(1)} kHz)` : ""),
+        (res.rb87Effective.valid ? `，Rb-87 阱深：${res.rb87Effective.uMk.toFixed(2)} mK (${res.rb87Effective.frKhz.toFixed(1)} kHz)` : ""),
       "",
       "| " + header.join(" | ") + " |",
       "| " + header.map(() => "---").join(" | ") + " |",
@@ -2432,7 +2477,8 @@ const OpticsDesign = (() => {
   }
 
   // ---- Zemax-style TDE Tolerance Engine (delegated to editor/tolerance.js) ----
-  const _tolDeps = { resolvePart, analyze, variableGaps, optimizationMerit };
+  const _tolDeps = { resolvePart, analyze, variableGaps, optimizationMerit,
+    firstField: d => withCustomGlasses(d.customGlasses, () => _analyze(d, true)) };
   function evalWithComp(trial, compensate = true) { return TolMod.evalWithComp(trial, compensate, _tolDeps); }
   function defaultTDE(design, grade = "standard") { return TolMod.defaultTDE(design, grade, _tolDeps); }
   function runSensitivity(design, gradeOrTde = "standard", opts = {}) { return TolMod.runSensitivity(design, gradeOrTde, opts, _tolDeps); }

@@ -55,7 +55,7 @@ const OpticsMerit = (() => {
     if(!Number.isFinite(analysis.minGlassCenterMm))delete available.mncg;
     if(!Number.isFinite(analysis.minGlassEdgeMm))delete available.mneg;
     if(!Number.isFinite(analysis.minAirMm))delete available.mnca;
-    if(!analysis.rb87.valid)delete available.depth;
+    if(!analysis.rb87Effective.valid)delete available.depth;
     if(!Number.isFinite(analysis.objFill))delete available.fill;
     return {design,analysis,scan,vectorTypes:scan?vectorCatalog(scan):null,fields,fieldLabels,available};
   }
@@ -200,7 +200,7 @@ const OpticsMerit = (() => {
       mneg:analysis.minGlassEdgeMm,
       mnca:analysis.minAirMm,
       waist:analysis.wEffUm,
-      depth:analysis.rb87.valid?analysis.rb87.uMk:null,
+      depth:analysis.rb87Effective.valid?analysis.rb87Effective.uMk:null,
       fill:analysis.objFill,
       chromatic:analysis.gauss2?analysis.chromaticShiftUm:null,
       secondary:analysis.fieldWave2?.strehl

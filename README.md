@@ -10,7 +10,6 @@
 [![CI](https://github.com/Leozlh/atom-optics/actions/workflows/ci.yml/badge.svg)](https://github.com/Leozlh/atom-optics/actions/workflows/ci.yml)
 [![Zero-Dep Frontend](https://img.shields.io/badge/Frontend-Zero--Dependency%20Vanilla%20JS-0a7c72.svg)](editor/index.html)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20%7C%20Optiland-3776ab.svg)](pyproject.toml)
-[![OpticStudio Parity](https://img.shields.io/badge/OpticStudio%2024.1%20Synthetic%20Parity-10%E2%81%BB%E2%81%B8-1552ae.svg)](docs/VERIFICATION.md)
 
 [🚀 Live Demo](https://leozlh.github.io/atom-optics/?lang=en&mode=design) · [English](README.md) · [简体中文](README_zh.md) · [Numerical Verification](docs/VERIFICATION.md) · [Contributing](CONTRIBUTING.md)
 
@@ -32,13 +31,13 @@ Optical engineers and AMO / neutral-atom physicists typically juggle **three dis
 | :--- | :---: | :---: |
 | **Zero-install macOS / Linux / Windows** | Instant (single HTML file) | `127.0.0.1` loopback service |
 | **Sequential LDE (`STANDARD` / `EVENASPH` A4–A12)** | Full interactive editing & 80-step undo | Exact shared prescription |
-| **Zemax `.zmx` & `.AGF` Glass Catalogs** | Bidirectional `.zmx` + Sellmeier/Schott `.AGF` | Exact material & coating parity |
-| **Diffraction / Geo MTF, Ray & OPD Fans, Field Curvature** | 64×64 scalar FFT MTF + baseline `Δ` comparison | Cross-validated |
-| **2D Wavefront OPD, 2D FFT PSF, Noll & Fringe Zernike** | 128×128 Linear/Log10 PSF + Z1–Z16 | Cross-validated |
+| **Zemax `.zmx` & `.AGF` Glass Catalogs** | Sequential subset + Sellmeier/Schott `.AGF` | Catalog dispersion and estimated coating loss |
+| **Diffraction / Geo MTF, Ray & OPD Fans, Field Curvature** | 64×64 scalar FFT MTF + baseline `Δ` comparison | Local regression tests |
+| **2D Wavefront OPD, 2D FFT PSF, Noll & Fringe Zernike** | 128×128 Linear/Log10 PSF + Z1–Z16 | Local regression tests |
 | **Multi-DOF Merit Optimizer (`d`, `R`, `k`, `A4`, `A6`)** | Hybrid DLS + BFGS & Hooke-Jeeves | Native TRF non-destructive preview |
 | **TDE Tolerance Analysis & Monte Carlo Yield** | Editable TDE + Sensitivity + Inverse + MC SVG/CSV | Full Python tolerance suite |
-| **Neutral-Atom Dipole Trap Physics (4 Species)** | $^{87}\mathrm{Rb}$, $^{133}\mathrm{Cs}$, $^{88}\mathrm{Sr}$, $^{171}\mathrm{Yb}$ (depth, heating, Lamb-Dicke) | Vectorial Richards–Wolf 5×5 arrays |
-| **Ghost Focus & SLM/AOD Pre-Distortion Export** | Double-bounce ghosts + equalization CSV | Byte-identical calibration CSV |
+| **Neutral-Atom Dipole Trap Physics (4 Species)** | $^{87}\mathrm{Rb}$, $^{133}\mathrm{Cs}$, $^{88}\mathrm{Sr}$, $^{171}\mathrm{Yb}$ (estimated depth, Rayleigh heating, Lamb-Dicke) | Vectorial Richards–Wolf 5×5 arrays |
+| **Ghost Focus & SLM/AOD Pre-Distortion Export** | Double-bounce ghosts + equalization CSV | Simulated calibration CSV |
 | **Journal-Grade Vector Schematics & Multi-Panel Figures** | Nature / Science / PRL / Optica SVG/PDF/600 DPI PNG | Automated CLI batch export |
 
 ---
@@ -47,7 +46,9 @@ Optical engineers and AMO / neutral-atom physicists typically juggle **three dis
 
 ### 1. High-NA Vectorial Tweezer Array & Multi-Wavelength Diagnostics
 
-AtomOptics ships with an **original, MIT-licensed 4-element open-source high-NA objective** ([`examples/open_objective_na047.optics.json`](examples/open_objective_na047.optics.json), `N-BAF10 / N-SF11 / CAF2`, `f = 27.1 mm`, `NA = 0.46`, `WD = 10 mm` + 4 mm fused-silica vacuum window) achieving **25/25 diffraction-limited tweezers** (`Strehl ≥ 0.91`, mean `0.97`, trap depth `1.26 mK`) across a `300 × 300 µm` array at `813 / 780 / 795 nm`.
+The [open four-element objective](examples/open_objective_na047.optics.json) has a nominal NA of 0.46, a 27.1 mm focal length and a 4 mm fused silica window. The example covers a 300 × 300 µm grid of 25 sites with horizontal polarization. All 25 simulated sites reach Strehl ≥ 0.80 at each of the three wavelengths. At the nominal plane, the minima are **0.913 at 813 nm**, **0.847 at 780 nm** and **0.864 at 795 nm**.
+
+At 813 nm, 1.5 mW incident per site gives about 1.388 mW transmitted. The estimated Rb-87 depth is 1.216 mK on average and 1.146 mK at the weakest site. The other wavelengths are used for image quality only.
 
 <p align="center">
   <img src="https://leozlh.github.io/atom-optics/assets/array-6panel.png" alt="5x5 Neutral-Atom Optical Tweezer Array 6-Panel Performance Report" width="900" />
@@ -63,17 +64,11 @@ Generate crisp, true-text vector schematics (SVG / PDF / 600 DPI PNG) at exact j
 
 ---
 
-## Numerical Verification (Synthetic OpticStudio 24.1 Parity)
+## Numerical verification
 
-Every core solver is locked across JavaScript and Python by `tests/test_cross_lang_contract.py` and verified on independent synthetic refractive systems against commercial OpticStudio 24.1 exports. Full details: [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
+The [verification guide](docs/VERIFICATION.md) describes the JavaScript and Python contracts, power budget, atomic references and known approximations. The four local benchmarks use a common pupil grid to compare the built-in tracer with Optiland. Vectorial PSF and trap outputs have separate regression tests.
 
-| Synthetic Benchmark | Max \|ΔEFL\| (mm) | Max \|ΔRay XY\| (µm) | Max \|ΔOPD\| (λ) | Max \|ΔMTF\| |
-| :--- | ---: | ---: | ---: | ---: |
-| `65×65` uniform pupil doublet (3,209 rays) | `7.11 × 10⁻¹⁵` | `2.25 × 10⁻¹²` | `4.81 × 10⁻¹¹` | — |
-| High-NA `EVENASPH` (`k, A4–A8`) + 4 mm `F_SILICA` window | `7.11 × 10⁻¹⁵` | `7.30 × 10⁻⁸` | `1.29 × 10⁻⁸` | `1.13 × 10⁻⁷` |
-| 3-wavelength `PWAV` + 2D diagonal fields | `1.07 × 10⁻¹⁴` | `6.41 × 10⁻⁸` | `1.01 × 10⁻⁸` | — |
-| Internal stop (`z_EP` reverse aiming) + asphere | `7.11 × 10⁻¹⁵` | `5.91 × 10⁻⁸` | `8.89 × 10⁻⁹` | — |
-| Custom `.AGF` (`N-LASF9`) + vignetted `65×65` MTF (19,254 rays) | `2.84 × 10⁻¹⁴` | `3.71 × 10⁻⁸` | `1.98 × 10⁻⁹` | `6.42 × 10⁻⁸` |
+Full external OpticStudio verification remains **unverified** until matching reference data are supplied. The [benchmark protocol](benchmarks/zemax/README.md) explains how to export inputs, import results and require complete external checks.
 
 ---
 
@@ -112,10 +107,11 @@ make release
 ## Testing & Architecture
 
 ```bash
-make test-fast      # 71 JS tests + fast Python contract & core tests (~1 min)
+make test-fast      # JS tests and fast Python checks
 make test           # Full JS + Python suite (incl. Monte Carlo & multi-plane scans)
 make benchmark      # Built-in vs. Optiland dual-kernel benchmark & .zmx export
 make lint           # Ruff static analysis
+make test-e2e       # After make release, with Chrome and Playwright installed
 ```
 
 Key modules mirror each other cleanly across JavaScript and Python:

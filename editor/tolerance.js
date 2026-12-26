@@ -27,13 +27,17 @@ const OpticsTolerance = (() => {
         tde.push({ op: "TETX", ci, id, label: `${id} 倾斜`, tol: g.tilt, unit: "°", enabled: true });
         tde.push({ op: "TIRR", ci, id, label: `${id} 面形(TIRR)`, tol: g.tirr, unit: "λ", enabled: true });
         tde.push({ op: "TIND", ci, id, label: `${id} 折射率`, tol: g.tind, unit: "Δn", enabled: true });
+        const radius = Math.abs(Number(c.r1 ?? c.R ?? 0));
+        if (radius > 1e-3) tde.push({ op: "TRAD", ci, id, label: id + " 曲率半径", tol: Number((radius * g.tradPct / 100).toFixed(4)), unit: "mm", enabled: true });
       } else if (c.kind === "OBJECTIVE" || c.kind === "REAL_OBJECTIVE") {
+        tde.push({ op: "TTHI", ci, id, label: id + " 物镜后间距", tol: g.air * 0.6, unit: "mm", enabled: true });
         tde.push({ op: "TEDY", ci, id, label: `${id} 物镜偏心`, tol: Number((g.dec * 0.6).toFixed(3)), unit: "mm", enabled: true });
         tde.push({ op: "TETX", ci, id, label: `${id} 物镜倾斜`, tol: Number((g.tilt * 0.6).toFixed(3)), unit: "°", enabled: true });
       } else if (c.kind === "WINDOW") {
         tde.push({ op: "TTHI_WIN", ci, id, label: `${id} 真空窗厚`, tol: g.win, unit: "mm", enabled: true });
         tde.push({ op: "TIRR", ci, id, label: `${id} 窗口面形(TIRR)`, tol: g.tirr, unit: "λ", enabled: true });
         tde.push({ op: "TETX", ci, id, label: `${id} 窗口倾斜`, tol: Number((g.tilt * 2.0).toFixed(3)), unit: "°", enabled: true });
+        tde.push({ op: "TIND", ci, id, label: id + " 窗口折射率", tol: g.tind, unit: "Δn", enabled: true });
       } else if (c.kind === "PLATE") {
         tde.push({ op: "TIRR", ci, id, label: `${id} 基板面形`, tol: g.tirr, unit: "λ", enabled: true });
         tde.push({ op: "TETX", ci, id, label: `${id} 基板倾斜`, tol: Number((g.tilt * 1.5).toFixed(3)), unit: "°", enabled: true });
@@ -60,17 +64,28 @@ const OpticsTolerance = (() => {
   }
 
   function evalWithComp(trial, compensate = true, deps) {
-    let a = deps.analyze(trial);
-    const comps = trial.components;
-    let travel = 0;
-    if (compensate && comps.length >= 2) {
-      const dz = Math.max(-3.0, Math.min(3.0, a.gauss1.zWaistOffset));
-      if (Math.abs(dz) > 1e-4) {
-        comps[comps.length - 2].d = Math.max(0.2, Number(comps[comps.length - 2].d || 0) + dz);
+    const trace = deps.firstField || deps.analyze;
+    let a = trace(trial), travel = 0;
+    const gap = trial.components.at(-2);
+    if (!compensate || !gap) return {a, travel};
+    // OPD variance is locally quadratic in axial defocus. Verify every candidate
+    // by tracing it and keep the original position if no candidate improves it.
+    const base = Number(gap.d ?? 0), lo = Math.max(-3, Math.min(0, 0.2 - base));
+    const f0 = a.fields[0].opdRms ** 2;
+    const probe = dz => {
+      gap.d = base + dz;
+      const b = trace(trial);
+      if (b.fields[0].opdRms < a.fields[0].opdRms) {
+        a = b;
         travel = dz;
-        a = deps.analyze(trial);
       }
-    }
+      return b.fields[0].opdRms ** 2;
+    };
+    const h = 0.001, x = lo <= -h ? -h : 2*h;
+    const slopeX = (probe(x) - f0) / x, slopeH = (probe(h) - f0) / h;
+    const curvature = (slopeH - slopeX) / (h - x);
+    if (curvature > 0) probe(Math.max(lo, Math.min(3, (h - slopeH / curvature) / 2)));
+    gap.d = base + travel;
     return { a, travel };
   }
 
@@ -106,11 +121,12 @@ const OpticsTolerance = (() => {
     const tde = resolveTdeList(design, gradeOrTde, deps);
     const nomO = deps.analyze(design).fields[0].opdRms;
     const targetO = nomO + maxDeltaOpd;
-    const evalV = (item, v) => {
+    const evalSigned = (item, v) => {
       const tr = clone(design);
       applyPert(tr, item, v, 0, deps);
       return evalWithComp(tr, compensate, deps).a.fields[0].opdRms;
     };
+    const evalV = (item, v) => Math.max(evalSigned(item, v), evalSigned(item, -v));
     const out = tde.map(item => {
       const nt = Math.max(1e-5, item.tol);
       let lo = 0, hi = nt;
@@ -151,7 +167,7 @@ const OpticsTolerance = (() => {
         const v = randNorm() * item.tol;
         applyPert(trial, item, v, item.op === "TIRR" ? rand() * Math.PI : 0, deps);
       }
-      const { a, travel } = evalWithComp(trial, compensate, deps);
+      const { a, travel } = evalWithComp(trial, compensate && tde.length > 0, deps);
       strehls.push(a.fields[0].strehl);
       rmsList.push(a.fields[0].rmsUm);
       travels.push(Math.abs(travel));

@@ -1,47 +1,85 @@
-# Numerical Verification & Accuracy Benchmarks
+# Numerical verification
 
-AtomOptics is validated across three layers:
+## What a passing test means
 
-1. **Cross-Language Numerical Contract (`tests/test_cross_lang_contract.py`)**: Locks the browser JavaScript engine (`editor/design.js`, `editor/glass.js`, `editor/trap.js`, `editor/analysis.js`, `editor/merit.js`) against the Python/Optiland kernels (`optics_design.py`, `optics_glass.py`, `optics_trap.py`, `optics_optiland.py`) on every CI run.
-2. **Built-in vs. Optiland Dual-Kernel Benchmarks (`make benchmark`)**: Exports clean sequential `.zmx` prescriptions and checks paraxial focal length, on-axis/off-axis RMS spot size, chromatic shift, and vectorial Strehl across four reference systems (`benchmarks/zemax/zmx/`).
-3. **Synthetic OpticStudio 24.1 Parity Suite**: Independent synthetic refractive systems (standard glasses, even aspheres `conic / A4 / A6 / A8`, internal aperture stops, 2D diagonal fields, multi-wavelength `PWAV`, custom `.AGF` Sellmeier/Schott glass, and vignetted 65×65 pupil grids) cross-checked against commercial OpticStudio 24.1 exports.
+- The JavaScript and Python contract tests compare glass dispersion, pupil geometry, spot metrics, merit operands, trap calculations and exports. The two implementations share inputs and assumptions.
+- The [four benchmark cases](../benchmarks/zemax/README.md) compare independent local ray tracers on the same rays. A local pass does not establish OpticStudio agreement. Complete, matching external data are absent from this repository.
+- The Optiland vector tests cover polarization, zero-OPD normalization, sampling convergence, power scaling and refocus. The simulator estimates trap properties. Physical power, wavefront, SLM/AOD response and trap frequencies require experimental calibration.
 
----
+## Pupil and field conventions
 
-## Synthetic OpticStudio 24.1 Parity Summary
+The local benchmark launches a Cartesian 65 × 65 grid at each primary-wavelength field. The unit disk contains 3,209 equally weighted rays. The spot radius is the RMS distance from the surviving rays' centroid. Both engines use the chief ray as the OPD reference on the exit-pupil sphere. The comparison converts the Optiland sign to ray minus chief. OPD RMS removes piston only. The scalar Strehl comparison uses a uniform pupil and a 512 × 512 FFT. Axial color is the secondary minus primary paraxial back focus in µm.
 
-All systems below are **pure synthetic, open-glass test cases** (zero proprietary prescriptions):
+The checks below are software regression thresholds. They express neither measurement uncertainty nor optical fabrication tolerances.
 
-| Synthetic Test Case | Features Verified | Max \|ΔEFL\| (mm) | Max \|ΔRay XY\| (µm) | Max \|ΔOPD\| (λ) | Max \|ΔMTF\| |
-| :--- | :--- | ---: | ---: | ---: | ---: |
-| Multi-field doublet (`65×65` uniform pupil) | 3,209 rays/OPD, exit-pupil reference sphere | `7.11 × 10⁻¹⁵` | `2.25 × 10⁻¹²` | `4.81 × 10⁻¹¹` | — |
-| High-NA even-asphere + 4 mm `F_SILICA` window (`NA ≈ 0.30`) | `EVENASPH` (`k, A4, A6, A8`), sag err `1.11 × 10⁻¹⁶ mm` | `7.11 × 10⁻¹⁵` | `7.30 × 10⁻⁸` | `1.29 × 10⁻⁸` | `1.13 × 10⁻⁷` |
-| Multi-wavelength 2D field (`852/813/780 nm`, `PWAV=2`) | 4×2D fields including 45° diagonal, explicit `EPD` | `1.07 × 10⁻¹⁴` | `6.41 × 10⁻⁸` | `1.01 × 10⁻⁸` | — |
-| Internal stop + asphere (`stop_index=2`, `z_EP=+10.61 mm`) | Reverse paraxial entrance-pupil aiming + `EVENASPH` | `7.11 × 10⁻¹⁵` | `5.91 × 10⁻⁸` | `8.89 × 10⁻⁹` | — |
-| Multi-DOF optimized achromat (`N-BK7 + N-SF6HT + F_SILICA`) | `AXCL` (`2.0 × 10⁻¹¹ mm`), `LACL` (`2.1 × 10⁻¹⁰ µm`) | `7.11 × 10⁻¹⁵` | `3.29 × 10⁻⁸` | `2.82 × 10⁻⁹` | — |
-| Custom `.AGF` (`N-LASF9`) + vignetted `65×65` MTF | 19,254 rays (214 clipped), 2,400 MTF samples, `0` clip mismatches | `2.84 × 10⁻¹⁴` | `3.71 × 10⁻⁸` | `1.98 × 10⁻⁹` | `6.42 × 10⁻⁸` |
+| Quantity | Maximum difference |
+| --- | ---: |
+| Effective focal length | 10⁻⁵ relative |
+| Paraxial axial color | 0.05 µm |
+| Clipped-ray masks | 0 mismatches |
+| Ray intercept distance, every field | 0.001 µm |
+| OPD, every field | 0.002 waves |
+| Centroid RMS radius on axis and at the last field | 0.001 µm |
+| On-axis scalar Strehl | 0.002 |
 
-> Notes on numerical conventions:
-> - Refractive index differences of `~1.3 × 10⁻¹⁰` on `F_SILICA` stem from Malitson (1965) last-digit rounding vs. `MISC.AGF`; with matched index, pure geometric ray error is `7.55 × 10⁻¹² µm`.
-> - Scalar diffraction MTF / 2D FFT PSF and high-NA vectorial dipole-trap Strehl (Richards-Wolf / Optiland) are explicitly separated in both the UI and exports.
+The workbench preview uses a cheaper 61-ray model with piston and linear tilt removed. It estimates power loss from the surviving fractions of five annular zones. The scalar FFT uses its own pupil mask. These estimates can differ from the uniform-pupil benchmark and the vector array analysis.
 
----
+## Power, trap depth and focus
 
-## Reproducing Local Verification
+The per-site power budget is
 
-```bash
-# Fast regression (all JS tests + fast Python contract & core tests, ~1 min)
-make test-fast
+`P_out = P_in × T_pupil × T_aperture(site) × T_coating`.
 
-# Full regression suite (includes Monte Carlo & multi-plane scans)
+- For a Gaussian beam, `T_pupil = 1 − exp(−2 R²/w₀²)`. Uniform illumination is specified inside the pupil.
+- `T_aperture` integrates the incident intensity over surviving pupil samples, divided by the incident intensity over the whole sampled disk. It includes the clear apertures of ungrouped faces and the internal objective surfaces.
+- `T_coating` uses catalog bands, explicit reflectance or a normal-incidence Fresnel estimate. It omits angle-dependent multilayer and polarization-dependent coating efficiency.
+- The vector reference removes OPD while preserving signed exit fields. Orthogonal polarization states add in intensity. Parseval normalization gives peak intensity per unit **transmitted** power. Multiplying by `P_out` yields the peak used for depth, with no further Strehl multiplier. Frequencies use a Gaussian-width approximation.
+
+The array JSON keeps `power_mw_per_trap_pupil` for power just inside the pupil. Each site adds `aperture_transmission`, `power_transmitted_mw` and `peak_i_mw_um2`. In the built-in API, `rb87` preserves the legacy incident-power estimate and `transmission.effective_power_mw` is coating-only. Use `rb87_effective` (JavaScript `rb87Effective`) or the selected species in the editor for loss-adjusted results.
+
+For the [open lens](../examples/open_objective_na047.optics.json) with Optiland 0.7.1, horizontal polarization, 5 × 5 sites, 300 µm span and 1.5 mW per site, the nominal 813 nm mean depth is 1.216 mK. The minimum is 1.146 mK. The following are minima over sites at fixed launch angles. The second row is one tested plane, not a general adjustment prescription.
+
+| Image gap change | 813 nm | 780 nm | 795 nm |
+| --- | ---: | ---: | ---: |
+| 0 µm | 0.913 | 0.847 | 0.864 |
+| −0.6 µm | 0.929 | 0.925 | 0.935 |
+
+Recompute old arrays before scanning focus. The scan checks the frozen prescription, model settings, material indices, site coordinates and nominal values. It rejects mismatches before reusing the zero-offset plane. Each wavelength uses the same physical phase-sheet OPD. The black-box importer supports Fringe 1–16 and Noll 1–17 and 22. It rejects unsupported nonzero terms. A phase sheet cannot recover the original objective's chromatic and field dependence.
+
+The tolerance editor ranks compensator positions by retraced first-field OPD variance and includes zero travel as a candidate. A trial with no enabled uncertainties preserves the nominal design. The inverse sensitivity limit covers both signs. Real objective defaults perturb the whole group's spacing, alignment and tilt. They do not constitute a model of every element's manufacturing errors.
+
+## Atomic data and scope
+
+The shared [catalog](../editor/catalog.json) stores masses, dominant transition wavelengths, linewidths in Hz, weights and one published ground-state scalar polarizability per species.
+
+| Species | Reference wavelength | Polarizability (a.u.) | Source |
+| --- | ---: | ---: | --- |
+| ⁸⁷Rb | 1064 nm | 687 | [Rb and Cs, note 60](https://arxiv.org/pdf/2307.13382#page=13) |
+| ¹³³Cs | 1064 nm | 1162 | [Rb and Cs, note 60](https://arxiv.org/pdf/2307.13382#page=13) |
+| ⁸⁸Sr | 813.4 nm | 286 | [Sr ground state](https://arxiv.org/pdf/1210.7272#page=6) |
+| ¹⁷¹Yb | 759.37 nm | 186 | [Yb, Table IV](https://arxiv.org/pdf/0908.2278#page=9) and [¹⁷¹Yb application](https://arxiv.org/pdf/2305.02926#page=16) |
+
+The estimate adds the change in two-line dispersion to the reference value, `α(λ) = α_ref + α₂(λ) − α₂(λ_ref)`. This treats omitted states as a constant background. Agreement at the reference wavelength is by construction. Accuracy away from it is unquantified. Avoid near-resonance, tune-out, magic-wavelength searches and state-dependent precision calculations with this model.
+
+The elastic scalar Rayleigh estimate uses `Γ = I k⁴ |α_SI|² / (6π ε₀² ℏω)`. The independent test evaluates the same cross section using the atomic polarizability volume and photon flux. This estimate omits Raman and other inelastic channels. Recoil heating inherits these limitations.
+
+## Reproduce locally
+
+Use Python 3.10 or later and Node 20 or later. The browser checks require Chrome and Playwright. Only the local bridge tests open a loopback listener.
+
+```sh
+make setup-venv
 OPTICS_FULL_MATRIX=1 make test-js
 make test-py
-
-# Dual-kernel Built-in vs. Optiland benchmark & clean .zmx export
 make benchmark
-
-# Code quality & offline bundle integrity
 make lint
 make release
-python3 -m zipfile -t build/冷原子绘图包.zip
+.venv/bin/python -m zipfile -t build/冷原子绘图包.zip
+node examples/compare_focus.cjs
+npm install --prefix build/browser --no-save --ignore-scripts playwright@1.56.1
+NODE_PATH="$PWD/build/browser/node_modules" make test-e2e
 ```
+
+### Real-objective quick estimate
+
+For a real objective the quick trap estimate derives an unaberrated peak-equivalent radius from the coherent pupil area ⟨A⟩²/⟨A²⟩ and entrance radius divided by absolute EFL. Strehl accounts for defocus once. The five-zone pupil estimate is approximate, especially with clipping. Use the sampled PSF for final spot sizes and power densities.

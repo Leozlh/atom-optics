@@ -1,48 +1,18 @@
-"""Shared multilevel dipole-trap conversion for single spots and arrays."""
+"""Approximate scalar dipole-trap conversion for single spots and arrays."""
 from __future__ import annotations
 
 import math
 from typing import Any
 
-# Effective dominant transition tables: (wavelength_nm, natural_linewidth_Gamma_rad_s, g_weight)
-# Plus core/higher-state polarizability offset in atomic units (a.u.) for NIR traps.
-ATOM_SPECIES: dict[str, dict[str, Any]] = {
-    "Rb87": {
-        "label": "⁸⁷Rb",
-        "mass_kg": 86.9091805 * 1.66053906660e-27,
-        "transitions": [
-            (794.97885, 2.0 * math.pi * 5.7500e6, 1.0),  # D1 5S1/2 -> 5P1/2
-            (780.24121, 2.0 * math.pi * 6.0666e6, 2.0),  # D2 5S1/2 -> 5P3/2
-        ],
-        "core_alpha_au": 14.2,
-    },
-    "Cs133": {
-        "label": "¹³³Cs",
-        "mass_kg": 132.9054519 * 1.66053906660e-27,
-        "transitions": [
-            (894.59296, 2.0 * math.pi * 4.5612e6, 1.0),  # D1 6S1/2 -> 6P1/2
-            (852.34728, 2.0 * math.pi * 5.2227e6, 2.0),  # D2 6S1/2 -> 6P3/2
-        ],
-        "core_alpha_au": 22.0,
-    },
-    "Sr88": {
-        "label": "⁸⁸Sr",
-        "mass_kg": 87.9056125 * 1.66053906660e-27,
-        "transitions": [
-            (460.8620, 2.0 * math.pi * 30.5e6, 3.0),     # 1S0 -> 1P1 (dominant)
-            (689.4488, 2.0 * math.pi * 7.4e3, 3.0),      # 1S0 -> 3P1 intercombination
-        ],
-        "core_alpha_au": 8.0,
-    },
-    "Yb171": {
-        "label": "¹⁷¹Yb",
-        "mass_kg": 170.9363315 * 1.66053906660e-27,
-        "transitions": [
-            (398.9110, 2.0 * math.pi * 29.1e6, 3.0),     # 1S0 -> 1P1
-            (555.8020, 2.0 * math.pi * 182.4e3, 3.0),    # 1S0 -> 3P1
-        ],
-        "core_alpha_au": 11.0,
-    },
+from optics_glass import ATOM_DATA
+
+# Input linewidths are Gamma/(2*pi) in Hz. Use angular frequency internally.
+ATOM_SPECIES = {
+    name: {
+        "label": data["label"], "mass_kg": data["massU"] * 1.66053906660e-27,
+        "transitions": [(nm, 2*math.pi*hz, weight) for nm, hz, weight in data["linesNmHzWeight"]],
+        "reference": data["reference"],
+    } for name, data in ATOM_DATA.items()
 }
 
 
@@ -81,22 +51,27 @@ def calc_dipole_trap(
     Eh = 4.3597447222071e-18
     au_alpha = (eQ * eQ * a0 * a0) / Eh
 
+    if not math.isfinite(wave_nm) or wave_nm <= 0 or not math.isfinite(strehl):
+        return {"valid": False, "species": sp_key, "reason": "波长或 Strehl 无效"}
     lam_m = float(wave_nm) * 1e-9
     w = 2.0 * math.pi * c / lam_m
 
-    # Sum dipole polarizability (counter-rotating terms included, Grimm et al. 2000)
-    coeff_val = 0.0
-    sc_sum = 0.0
+    # Approximate the omitted states by a constant background. Only the
+    # *difference* from the published reference uses two-line dispersion.
+    ref = sp["reference"]
+    w_ref = 2.0 * math.pi * c / (ref["waveNm"] * 1e-9)
+    alpha_au = ref["alphaAu"]
     for lam_i_nm, gam_i, g_w in sp["transitions"]:
         w_i = 2.0 * math.pi * c / (lam_i_nm * 1e-9)
         if abs(w - w_i) / w_i < 2e-4:
             return {"valid": False, "species": sp_key, "reason": f"波长 {wave_nm} nm 过于接近共振线 {lam_i_nm} nm"}
-        term = (g_w * gam_i / (w_i**3)) * (1.0 / (w_i - w) + 1.0 / (w_i + w))
-        coeff_val += (math.pi * c * c / 2.0) * term
-        sc_sum += g_w * ((gam_i**2) / (w_i**3)) * ((w / w_i) ** 3) * (1.0 / (w_i - w) + 1.0 / (w_i + w)) ** 2
+        scale = math.pi * eps0 * c**3 * g_w * gam_i / (au_alpha * w_i**3)
+        disp = 1 / (w_i - w) + 1 / (w_i + w)
+        anchor = 1 / (w_i - w_ref) + 1 / (w_i + w_ref)
+        alpha_au += scale * (disp - anchor)
 
-    coeff_total = coeff_val + (sp["core_alpha_au"] * au_alpha) / (2.0 * eps0 * c)
-    alpha_au = (2.0 * eps0 * c * coeff_total) / au_alpha
+    alpha_si = alpha_au * au_alpha
+    coeff_total = alpha_si / (2.0 * eps0 * c)
 
     wx_m = wx_um * 1e-6
     wy_m = wy_um * 1e-6
@@ -125,7 +100,8 @@ def calc_dipole_trap(
     else:
         fx_khz = fy_khz = fr_khz = fz_khz = 0.0
 
-    gamma_sc = (math.pi * c * c * I0 / (2.0 * hbar)) * sc_sum
+    # Elastic scalar Rayleigh cross section times photon flux. No Raman channels.
+    gamma_sc = I0 * w**3 * alpha_si**2 / (6 * math.pi * hbar * eps0**2 * c**4)
     k_wave = 2.0 * math.pi / lam_m
     e_rec = (hbar * k_wave) ** 2 / (2.0 * m_atom)
     t_rec_uk = (2.0 * e_rec / kB) * 1e6
@@ -139,6 +115,9 @@ def calc_dipole_trap(
         "label": sp["label"],
         "is_red_detuned": is_red,
         "alpha_au": float(alpha_au),
+        "alpha_reference": dict(ref),
+        "alpha_model": "reference_plus_two_line_dispersion",
+        "scattering_model": "scalar_elastic_rayleigh",
         "waist_x_um": wx_um,
         "waist_y_um": wy_um,
         "ellipticity": float(max(wx_um, wy_um) / min(wx_um, wy_um)),

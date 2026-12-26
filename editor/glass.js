@@ -177,14 +177,15 @@ const OpticsGlass = (() => {
           const comp = comps[s.ci] || {};
           const partBand = CATALOG[s.part]?.bandNm || null;
           const coat = s.coating || comp.coating || globalCoat;
+          const coatingR = s.coatingR ?? comp.coatingR;
           let rSurf = 0;
           if (s.glass === "MIRROR") {
-            rSurf = Number.isFinite(comp.coatingR) ? Math.max(0, Math.min(1, Number(comp.coatingR))) : 0.005;
+            rSurf = Number.isFinite(coatingR) ? Math.max(0, Math.min(1, Number(coatingR))) : 0.005;
           } else {
             const nNext = refractiveIndex(s.glass, waveNm);
             if (Math.abs(nNext - nCur) > 1e-6) {
-              rSurf = Number.isFinite(comp.coatingR)
-                ? Math.max(0, Math.min(1, Number(comp.coatingR)))
+              rSurf = Number.isFinite(coatingR)
+                ? Math.max(0, Math.min(1, Number(coatingR)))
                 : surfaceReflectance(nCur, nNext, waveNm, coat, partBand);
             }
             nCur = nNext;

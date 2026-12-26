@@ -15,7 +15,11 @@ const items = a.fieldDefs.flatMap((_,f)=>a.wavelengths.list.map((_,w)=>
   A.mtfCase(compare,a,ref,"mtf",f,w,band)));
 const bad = items.find(it=>it.issue || it.data.warnings.length);
 if (bad) throw Error(bad.issue || bad.data.warnings.join(" "));
-const curve = items.find(it=>it.field.y===.4 && it.nm===813).data;
+const {components} = D.snapshotDesign(source);
+const objective = components.find(c => c.kind === "REAL_OBJECTIVE");
+const windowPlate = components.find(c => c.kind === "WINDOW");
+const edge = a.fieldDefs.at(-1);
+const curve = items.find(it=>it.field.x===edge.x && it.field.y===edge.y && it.nm===a.wavelengths.primaryNm).data;
 const index = UI.nearestSample(curve,frequency);
 const coord = curve.rows[index][0];
 const svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="900" height="955" viewBox="0 0 900 955" font-family="Arial, Microsoft YaHei, sans-serif" font-size="13" fill="#233852">',
@@ -26,7 +30,7 @@ function text(x,y,s,size=13,ink="#233852",anchor="start",weight=400) {
 }
 text(24,34,"高 NA 原子物镜 · 自动对焦前后",23,"white","start",600);
 text(875,33,"WIN   "+baseline.components.at(-2).d.toFixed(6)+" → "+best.design.components.at(-2).d.toFixed(6)+" mm",16,"#e8f4ff","end");
-text(25,63,"NA 0.55　 ·　焦距 25 mm　 ·　4 mm 石英窗　 ·　基准为原示例像面后移 3 µm　 ·　当前为自动对焦结果",14,"#d9e9ff");
+text(25,63,"NA "+objective.na+"　 ·　焦距 "+objective.f.toFixed(1)+" mm　 ·　"+windowPlate.t+" mm 石英窗　 ·　基准为原示例像面后移 3 µm　 ·　当前为自动对焦结果",14,"#d9e9ff");
 for(const [i,delta] of [false,true].entries()) {
   svg.push('<rect x="20" y="'+(97+260*i)+'" width="860" height="249" fill="white" stroke="#c6d2df"/>',
     UI.plot(curve,850,delta).replace("<svg ",'<svg x="25" y="'+(101+260*i)+'" '));
