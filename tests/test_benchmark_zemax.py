@@ -21,6 +21,9 @@ class CatalogAndBenchmarkTests(unittest.TestCase):
         self.assertIn("OBJ-OPEN-NA047-F26", json_data["CATALOG"])
         self.assertIn("CAF2", json_data["GLASS"])
         self.assertIn("SAPPHIRE", json_data["GLASS"])
+        for zmx_path in sorted((ROOT / "benchmarks" / "zemax" / "zmx").glob("*.zmx")):
+            text = zmx_path.read_text(encoding="utf-8")
+            self.assertIn("GCAT SCHOTT MISC INFRARED", text, zmx_path.name)
 
     def test_partial_reference_does_not_satisfy_three_way_check(self):
         local = {"builtin": {"efl_mm": 25., "rms_axis_um": .3}, "optiland": {"efl_mm": 25., "rms_axis_um": .3}}

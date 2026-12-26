@@ -34,6 +34,6 @@ make test-e2e
 
 ## 后续工作
 
-1. 外部 OpticStudio 仍为 `unverified`。按 [对照说明](benchmarks/zemax/README.md) 使用四套 ZMX 与 `build/zemax-input.json` 获取独立逐点结果，再执行 `.venv/bin/python benchmarks/zemax/run_benchmark.py --ref build/zemax-results.json --require-zemax`。缺少完整参考时退出码为 2。已有部分数据不能替代本轮对照。
+1. 外部 OpticStudio 逐点对照已完成 3/4（整体仍为 `unverified`）：`01_ac254_100_doublet`、`02_fluor_tube_lens_300`、`03_rydberg_dual_color` 已在 OpticStudio 24.1 实测通过（合计 28,881 条主波长瞳点，截光差异 0，`max Δxy ≤ 2.10×10⁻⁸ µm`、`max ΔOPD ≤ 2.05×10⁻⁹ λ`、`EFL ≤ 7.11×10⁻¹⁴ mm`、`d_chr ≤ 5.06×10⁻⁷ µm`，结果已写入本地 `build/zemax-results.json`）。第四套 `04_open_na047_atom_obj` 含 `CAF2` 玻璃，已将 `.zmx` 导出的 `GCAT` 补齐为 `SCHOTT MISC INFRARED` 并提交 Windows 端 `CAF2` 目录支持任务；待第 4 套实测结果合入 `build/zemax-results.json` 后，再执行 `.venv/bin/python benchmarks/zemax/run_benchmark.py --ref build/zemax-results.json --require-zemax` 完成全四套验收（当前缺少第 4 套，退出码仍为 2）。
 2. 未接入真实 SLM、AOD 或相机。实际装调前需要独立测量逐点功率、焦面与阵列均匀性。原子极化率模型不适合直接用于近共振或宽谱精密预测。
 3. 本地验证不包含云端 CI。发布前另行复核第三方材料和许可证，等待明确发布指令。

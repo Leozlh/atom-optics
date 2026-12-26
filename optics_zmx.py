@@ -310,7 +310,7 @@ def write_zmx_file(
         for idx_w, w in enumerate(w_info["list"], 1):
             lines.append(f"WAVM {idx_w} {w['nm'] * 1e-3:.6f} {w['weight']:.4f}")
         note_index = len(lines) + 2
-        lines += [f"PWAV {w_info['primary_index'] + 1}", "GCAT SCHOTT MISC",
+        lines += [f"PWAV {w_info['primary_index'] + 1}", "GCAT SCHOTT MISC INFRARED",
                   "SURF 0", "  TYPE STANDARD", "  CURV 0.0", "  DISZ INFINITY", "  DIAM 0.0"]
         for i, s in enumerate(surfs, 1):
             lines.append(f"SURF {i}")

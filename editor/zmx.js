@@ -76,7 +76,7 @@ const OpticsZmx = (() => {
       wInfo.list.forEach((w, i) => {
         lines.push(`WAVM ${i + 1} ${(w.nm * 1e-3).toFixed(6)} ${Number(w.weight).toFixed(4)}`);
       });
-      lines.push(`PWAV ${wInfo.primaryIndex + 1}`, "GCAT SCHOTT MISC");
+      lines.push(`PWAV ${wInfo.primaryIndex + 1}`, "GCAT SCHOTT MISC INFRARED");
       const noteIndex = lines.length;
       lines.push("SURF 0", "  TYPE STANDARD", "  CURV 0.0", "  DISZ INFINITY", "  DIAM 0.0");
       surfs.forEach((s, i) => {

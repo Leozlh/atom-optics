@@ -3,7 +3,7 @@
 ## What a passing test means
 
 - The JavaScript and Python contract tests compare glass dispersion, pupil geometry, spot metrics, merit operands, trap calculations and exports. The two implementations share inputs and assumptions.
-- The [four benchmark cases](../benchmarks/zemax/README.md) compare independent local ray tracers on the same rays. A local pass does not establish OpticStudio agreement. Complete, matching external data are absent from this repository.
+- The [four benchmark cases](../benchmarks/zemax/README.md) compare independent local ray tracers on the same rays. A local pass does not establish OpticStudio agreement. Complete, matching external data for all four cases are not bundled in this repository (exported `.zmx` files declare `GCAT SCHOTT MISC INFRARED` so `CAF2` resolves in OpticStudio).
 - The Optiland vector tests cover polarization, zero-OPD normalization, sampling convergence, power scaling and refocus. The simulator estimates trap properties. Physical power, wavefront, SLM/AOD response and trap frequencies require experimental calibration.
 
 ## Pupil and field conventions
