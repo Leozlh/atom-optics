@@ -34,6 +34,6 @@ make test-e2e
 
 ## 后续工作
 
-1. 外部 OpticStudio 逐点对照已完成 3/4（整体仍为 `unverified`）：`01_ac254_100_doublet`、`02_fluor_tube_lens_300`、`03_rydberg_dual_color` 已在 OpticStudio 24.1 实测通过（合计 28,881 条主波长瞳点，截光差异 0，`max Δxy ≤ 2.10×10⁻⁸ µm`、`max ΔOPD ≤ 2.05×10⁻⁹ λ`、`EFL ≤ 7.11×10⁻¹⁴ mm`、`d_chr ≤ 5.06×10⁻⁷ µm`，结果已写入本地 `build/zemax-results.json`）。第四套 `04_open_na047_atom_obj` 含 `CAF2` 玻璃，已将 `.zmx` 导出的 `GCAT` 补齐为 `SCHOTT MISC INFRARED` 并提交 Windows 端 `CAF2` 目录支持任务；待第 4 套实测结果合入 `build/zemax-results.json` 后，再执行 `.venv/bin/python benchmarks/zemax/run_benchmark.py --ref build/zemax-results.json --require-zemax` 完成全四套验收（当前缺少第 4 套，退出码仍为 2）。
+1. 外部 OpticStudio 24.1 四套公开基准逐点对照已全部通过：将四套实测结果汇总写入本地 [build/zemax-results.json](build/zemax-results.json) 后，执行 `.venv/bin/python benchmarks/zemax/run_benchmark.py --ref build/zemax-results.json --require-zemax` 返回退出码 `0`（`local_passed=True`、`zemax_status=pass`、`all_passed=True`）。四套共 38,508 条主波长瞳点截光差异全为 `0`，Built-in / Optiland 与 OpticStudio 24.1 的最差偏差分别在 `04_open_na047_atom_obj` 处为 `max Δxy = 1.34×10⁻⁵ / 2.05×10⁻⁴ µm`、`max ΔOPD = 3.30×10⁻⁶ / 7.70×10⁻⁴ λ`、`EFL = 2.16×10⁻⁸ mm`、`d_chr = 1.94×10⁻⁶ µm`（前三套落点差均 `≤ 2.10×10⁻⁸ µm`、OPD 差 `≤ 2.05×10⁻⁹ λ`）。独立实测文件保留在本地忽略目录 `build/zemax-results.json`，未打入仓库源码。
 2. 未接入真实 SLM、AOD 或相机。实际装调前需要独立测量逐点功率、焦面与阵列均匀性。原子极化率模型不适合直接用于近共振或宽谱精密预测。
 3. 本地验证不包含云端 CI。发布前另行复核第三方材料和许可证，等待明确发布指令。
